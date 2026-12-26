@@ -29,13 +29,13 @@ HELP_NO_CHANNEL = (
 )
 HELP_TRACK = (
     f"- **{TRACK_FIELD}**, if you see that menu, sorts the report on the project's roadmap."
-    " You can leave it empty.\n"
+    " It may already be filled in. If you're not sure, leave it as it is.\n"
 )
 HELP_TEXT = """\
 **How to file a report**
 {where}
 
-Type one of these commands in the message box, pick it from the list that pops up and press Enter:
+Type one of these commands in the message box, pick it from the list that pops up, then send it:
 {commands}
 
 A GitHub issue is a ticket on the project's work list. You don't need a GitHub account.

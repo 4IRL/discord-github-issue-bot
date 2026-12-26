@@ -17,6 +17,8 @@ from issue_bot.help import (
     HELP_DESCRIPTION,
     HELP_HERE,
     HELP_NO_CHANNEL,
+    HELP_TEXT,
+    HELP_TRACK,
     help_command,
 )
 from issue_bot.intake import NO_MENTIONS, PREVIEW_REPLY, TRACK_FIELD, Draft, PreviewView
@@ -111,6 +113,13 @@ async def test_help_mentions_track_only_where_the_preview_has_it(
     assert TRACK_FIELD not in await shown(config, make_interaction)
     assert TRACK_FIELD not in await shown(project_config, make_interaction)
     assert f"**{TRACK_FIELD}**" in await shown(with_track(config), make_interaction)
+
+
+def test_help_fits_a_prefilled_track_and_a_phone() -> None:
+    """A route's default can fill Track before the member sees it, and a phone has no Enter key."""
+    assert "empty" not in HELP_TRACK
+    assert "already be filled in" in HELP_TRACK
+    assert "Enter" not in HELP_TEXT
 
 
 async def test_help_leaks_no_settings(
