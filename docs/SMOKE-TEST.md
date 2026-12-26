@@ -187,6 +187,7 @@ The log shows `synced 2 commands to guild <DISCORD_GUILD_ID>`. In the test chann
 5. Run `/bug`, submit the form and leave the preview for 10 minutes without pressing anything. That same preview message changes to "This preview expired, so nothing was filed. Run the command again to report it.", keeps the body and loses its buttons. Nothing is posted in the channel or filed, and the log shows `preview expired bug …`.
 6. Run `/bug`, submit, press **Edit**, submit again and leave the new preview for 10 minutes. That same message says it expired, and nothing is filed.
 7. Run `/bug`, submit, press **Edit** in one Discord client and **File** in another, then submit the Edit. The preview shows "This report was already filed, so nothing more was posted. Check the channel for its link.", one issue is filed, and the log shows `refused edit of filed bug …`.
+8. Run `/bug` with the Title of a report filed in step 1, slightly reworded. The preview ends with an **Already reported?** field naming that issue's number and title, and its link opens the earlier post in the channel. Then write an issue with that same title by hand on GitHub and run `/bug` again: the hand-written issue is not named. Let both previews expire.
 
 ## 3. Failure path
 
