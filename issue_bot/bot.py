@@ -1,4 +1,4 @@
-"""The Discord client: registers the intake commands and hands each report to a hook."""
+"""The Discord client: registers the intake and help commands and hands each report to a hook."""
 
 import asyncio
 import logging
@@ -13,6 +13,7 @@ from discord import app_commands
 from issue_bot.config import Config, TargetConfig
 from issue_bot.github import GitHubClient, GitHubError, ProjectFields
 from issue_bot.handler import IssueCandidate
+from issue_bot.help import help_command
 from issue_bot.intake import (
     NO_MENTIONS,
     TRACK_OPTION_LIMIT,
@@ -294,7 +295,7 @@ class IntakeTree(app_commands.CommandTree):
 
 
 class IssueBot(discord.Client):
-    """Registers ``/bug`` and ``/feature`` in the configured guild.
+    """Registers ``/bug``, ``/feature`` and ``/help`` in the configured guild.
 
     A report is posted as a public summary message in the route's intake channel once its
     reporter presses **File** on the private preview, and that message and its candidate go to
@@ -326,22 +327,25 @@ class IssueBot(discord.Client):
         self._startup_checked: bool = False
         self.tree = IntakeTree(self)
         self._guild = discord.Object(id=config.guild_id)
-        for issue_type in IssueType:
-            # Always pass guild=: without it the command would be global.
-            self.tree.add_command(
-                intake_command(
-                    issue_type,
-                    config.routes,
-                    config.unrouted,
-                    self.on_candidate,
-                    self.filing_check,
-                    track_lookup=self.track_lookup,
-                ),
-                guild=self._guild,
+        report_commands = [
+            intake_command(
+                issue_type,
+                config.routes,
+                config.unrouted,
+                self.on_candidate,
+                self.filing_check,
+                track_lookup=self.track_lookup,
             )
+            for issue_type in IssueType
+        ]
+        # Help describes the very commands registered here, so it can't list others.
+        help_ = help_command(report_commands, config.routes, config.unrouted)
+        for command in (*report_commands, help_):
+            # Always pass guild=: without it the command would be global.
+            self.tree.add_command(command, guild=self._guild)
 
     async def setup_hook(self) -> None:
-        """Sync the intake commands to the guild, then check GitHub access and each route's Project.
+        """Sync the commands to the guild, then check GitHub access and each route's Project.
 
         login() calls this once per process, unlike on_ready. A failed sync, access or Project check
         is logged and the bot still runs: commands from an earlier sync keep working, and
