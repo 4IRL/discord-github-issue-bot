@@ -23,7 +23,7 @@ HINT_TITLE_LIMIT = 80
 HINT_FIELD = "Already reported?"
 HINT_LINE = "[#{number}]({url}) `{title}`"
 HINT_NOTE = (
-    "If one of these is yours, write in its thread instead and don't press **File**."
+    "If one of these is the same as your report, write in its thread and don't press **File**."
     " This preview then expires and nothing is filed."
 )
 
