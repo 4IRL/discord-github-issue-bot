@@ -13,7 +13,15 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from issue_bot.bot import IssueBot
 from issue_bot.config import Config, TargetConfig
-from issue_bot.github import MAX_ATTEMPTS, GitHubClient, GitHubError, OpenIssue
+from issue_bot.github import (
+    GRAPHQL_URL,
+    MAX_ATTEMPTS,
+    OPEN_ISSUES_QUERY,
+    GitHubClient,
+    GitHubError,
+    OpenIssues,
+    OwnIssue,
+)
 from issue_bot.hints import (
     HINT_FIELD,
     HINT_LIMIT,
@@ -37,21 +45,22 @@ from tests.conftest import (
 )
 
 CHANNEL = 555  # the ``route`` fixture's intake channel
-OPEN_URL = (
-    "https://api.github.com/repos/example-org/example-repo/issues"
-    "?state=open&sort=created&direction=desc&per_page=100"
-)
 
 
 def post_url(channel_id: int = CHANNEL, message_id: int = 41) -> str:
     return f"https://discord.com/channels/111/{channel_id}/{message_id}"
 
 
-def filed(number: int, title: str, *, channel_id: int = CHANNEL, author: str = "Bob") -> OpenIssue:
+def filed(number: int, title: str, *, channel_id: int = CHANNEL, author: str = "Bob") -> OwnIssue:
     """An issue as this bot files it from a report in ``channel_id``."""
-    return OpenIssue(
+    return OwnIssue(
         number, title, render_body(author, post_url(channel_id, number), (("Q", "A"),))
     )
+
+
+def found(*issues: OwnIssue, read: int = 40) -> AsyncMock:
+    """A ``report_search`` that read ``read`` open issues, ``issues`` being this bot's."""
+    return AsyncMock(return_value=OpenIssues(read, issues))
 
 
 def report(number: int, title: str) -> EarlierReport:
@@ -155,7 +164,7 @@ def test_reported_link_reads_the_author_line_back() -> None:
     ids=["other-issue", "other-channel", "no-link", "extra-text", "other-host", "digits", "moved"],
 )
 def test_channel_reports_drops_everything_else(body: str) -> None:
-    assert channel_reports([OpenIssue(1, "Secret title words", body)], CHANNEL) == ()
+    assert channel_reports([OwnIssue(1, "Secret title words", body)], CHANNEL) == ()
 
 
 def test_channel_reports_keeps_this_channels_reports() -> None:
@@ -168,12 +177,12 @@ async def test_repo_issues_never_reach_the_preview(
     route: TargetConfig, make_interaction: InteractionFactory
 ) -> None:
     issues = (
-        OpenIssue(1, "Calendar crash", "Written on GitHub"),
+        OwnIssue(1, "Calendar crash", "Written on GitHub"),
         filed(2, "Calendar crash", channel_id=556),
         filed(3, "Calendar crash"),
     )
     interaction = make_interaction()
-    await modal_with(route, AsyncMock(return_value=issues), "Calendar crash").on_submit(interaction)
+    await modal_with(route, found(*issues), "Calendar crash").on_submit(interaction)
     embed, view = fresh_preview(interaction)
     assert hint_values(embed) == [f"[#3]({post_url(message_id=3)}) `Calendar crash`\n{HINT_NOTE}"]
     assert [earlier.number for earlier in view.earlier_reports] == [3]
@@ -183,7 +192,7 @@ async def test_repo_issues_never_reach_the_preview(
 async def test_no_hints_without_channel_history(
     route: TargetConfig, make_interaction: InteractionFactory
 ) -> None:
-    search = AsyncMock(return_value=(filed(1, "Calendar crash"),))
+    search = found(filed(1, "Calendar crash"))
     interaction = make_interaction()
     interaction.permissions = discord.Permissions(read_message_history=False)
     await modal_with(route, search, "Calendar crash").on_submit(interaction)
@@ -202,12 +211,13 @@ async def test_no_hints_without_channel_history(
         ("```\nblock```", "''' block'''"),
         ("a\u200bb\u202ec\u2066d\ufeffe\u00adf", "abcdef"),
         ("a\u3164b\u2800c\ufe0fd\U000e0041e", "abcde"),
+        ("a\U00016fe4b\U0001d159c\U000133fcd", "abcd"),
         ("two\r\nlines\x00\u2028here", "two lines here"),
         ("broken \ud83d surrogate", "broken surrogate"),
         ("\u200b\u3164 \u2800", ""),
         ("x" * 200, "x" * (HINT_TITLE_LIMIT - 1) + "…"),
     ],
-    ids=["mention", "fence", "invisible", "blank-letters", "lines", "surrogate", "empty", "long"],
+    ids=["mention", "fence", "invisible", "blank-letters", "rare-blanks", "lines", "surrogate", "empty", "long"],
 )
 def test_clean_title(title: str, shown: str) -> None:
     assert clean_title(title) == shown
@@ -237,7 +247,7 @@ async def test_longest_preview_fits_discord_limits(
 ) -> None:
     longest_title = "calendar crash " + "w" * 85
     issues = tuple(
-        OpenIssue(
+        OwnIssue(
             10**9 + number,
             longest_title,
             f"Reported by `B` in Discord: https://discord.com/channels/{'1' * 20}/{CHANNEL}/{'2' * 20}",
@@ -245,7 +255,7 @@ async def test_longest_preview_fits_discord_limits(
         for number in range(5)
     )
     interaction = make_interaction()
-    modal = modal_with(route, AsyncMock(return_value=issues), longest_title)
+    modal = modal_with(route, found(*issues), longest_title)
     modal.answer_inputs[0]._value = "x" * 4000
     modal.answer_inputs[1]._value = "y" * 4000
     await modal.on_submit(interaction)
@@ -262,7 +272,7 @@ async def test_titles_are_never_logged_or_in_repr(
     issue = filed(1, "Secret title words", author="Alice")
     interaction = make_interaction()
     with caplog.at_level(logging.DEBUG, logger="issue_bot"):
-        await modal_with(route, AsyncMock(return_value=(issue,)), "Secret title words").on_submit(
+        await modal_with(route, found(issue), "Secret title words").on_submit(
             interaction
         )
     _embed, view = fresh_preview(interaction)
@@ -372,7 +382,7 @@ async def test_bot_hands_the_search_to_the_form(
 async def test_edit_compares_again_without_asking_github(
     route: TargetConfig, make_interaction: InteractionFactory, new_title: str, numbers: list[str]
 ) -> None:
-    search = AsyncMock(return_value=(filed(1, "Calendar crash"), filed(2, "CSV export of chores")))
+    search = found(filed(1, "Calendar crash"), filed(2, "CSV export of chores"))
     interaction = make_interaction()
     await modal_with(route, search, "Calendar crash").on_submit(interaction)
     _embed, view = fresh_preview(interaction)
@@ -387,13 +397,72 @@ async def test_band_press_keeps_the_hints(
     route: TargetConfig, make_interaction: InteractionFactory
 ) -> None:
     interaction = make_interaction()
-    search = AsyncMock(return_value=(filed(1, "Calendar crash"),))
+    search = found(filed(1, "Calendar crash"))
     await modal_with(route, search, "Calendar crash").on_submit(interaction)
     embed, view = fresh_preview(interaction)
     press = make_interaction()
     await view.l_button.callback(press)
     pressed = press.response.edit_message.await_args.kwargs["embed"]
     assert hint_values(pressed) == hint_values(embed) != []
+
+
+async def test_edit_checks_the_channel_history_permission_again(
+    route: TargetConfig, make_interaction: InteractionFactory
+) -> None:
+    interaction = make_interaction()
+    await modal_with(route, found(filed(1, "Calendar crash")), "Calendar crash").on_submit(
+        interaction
+    )
+    _embed, view = fresh_preview(interaction)
+    edit = make_interaction()
+    edit.permissions = discord.Permissions(read_message_history=False)
+    await modal_with(route, None, "Calendar crash", preview=view).on_submit(edit)
+    assert hint_values(edit.response.edit_message.await_args.kwargs["embed"]) == []
+
+
+@pytest.mark.parametrize("ending", ["file", "second-file", "expiry"])
+async def test_closed_preview_drops_only_the_hints(
+    route: TargetConfig, make_interaction: InteractionFactory, ending: str
+) -> None:
+    """"Don't press File" is false once the report is filed or the preview has expired."""
+    interaction = make_interaction()
+    await modal_with(route, found(filed(1, "Calendar crash")), "Calendar crash").on_submit(
+        interaction
+    )
+    embed, view = fresh_preview(interaction)
+    press = make_interaction()
+    if ending == "expiry":
+        await view.on_timeout()
+        closed = interaction.edit_original_response.await_args.kwargs["embed"]
+    else:
+        view.report.filed = ending == "second-file"
+        await view.file_button.callback(press)
+        closed = press.response.edit_message.await_args.kwargs["embed"]
+    kept = [field for field in embed.to_dict()["fields"] if field["name"] != HINT_FIELD]
+    assert closed.to_dict() == {**embed.to_dict(), "fields": kept}
+
+
+async def test_counts_are_logged(
+    route: TargetConfig, make_interaction: InteractionFactory, caplog: pytest.LogCaptureFixture
+) -> None:
+    search = found(
+        filed(1, "Secret title words"),
+        filed(2, "Weekly summary"),
+        filed(3, "Secret title words", channel_id=556),
+        read=57,
+    )
+    with caplog.at_level(logging.INFO):
+        await modal_with(route, search, "Secret title words").on_submit(make_interaction())
+    assert (
+        "earlier reports for bug interaction_id=4242: read 57 open issues,"
+        " 3 by this bot, 2 from this channel, 1 shown" in record_texts(caplog)
+    )
+    assert_no_member_text(caplog)
+
+
+def test_note_says_what_to_do_either_way() -> None:
+    assert "don't press **File**" in HINT_NOTE
+    assert HINT_NOTE.endswith("If not, press **File** as usual.")
 
 
 # The GitHub read.
@@ -415,39 +484,95 @@ def make_client(github_private_key: rsa.RSAPrivateKey) -> Callable[..., GitHubCl
     return factory
 
 
-def item(number: object = 1, **changes: object) -> dict[str, object]:
+def node(number: object = 1, **changes: object) -> dict[str, object]:
+    """One issue this App wrote and nobody renamed, as OPEN_ISSUES_QUERY returns it."""
     return {
         "number": number,
         "title": "Calendar crash",
         "body": "B",
-        "user": {"type": "Bot"},
+        "viewerDidAuthor": True,
+        "history": {"nodes": []},
         **changes,
     }
 
 
-async def test_open_issues_reads_only_the_routes_repo_and_keeps_bot_issues(
+def renamed_from(title: object) -> dict[str, object]:
+    return {"nodes": [{"previousTitle": title}]}
+
+
+def reply(*nodes: object) -> tuple[int, object, dict[str, str]]:
+    return 200, {"data": {"repository": {"issues": {"nodes": list(nodes)}}}}, {}
+
+
+async def test_open_issues_reads_only_the_routes_repo_and_keeps_its_own(
     make_client: Callable[..., GitHubClient], route: TargetConfig
 ) -> None:
-    listing = [
-        item(5),
-        item(4, user={"type": "User"}),
-        item(3, pull_request={}),
-        item(2, body=None),
-        item(True),
-        item(1, title=None),
-        item(1, user=None),
-        "junk",
-    ]
-    client = make_client((200, listing, {}))
-    assert await client.open_issues(route) == (OpenIssue(5, "Calendar crash", "B"),)
+    client = make_client(
+        reply(
+            node(6),
+            node(5, viewerDidAuthor=False),  # a person, or another App
+            node(4, viewerDidAuthor=None),
+            node(3, body=None),
+            node(True),
+            node(2, title=None),
+            node(1, history=None),
+            None,
+        )
+    )
+    assert await client.open_issues(route) == OpenIssues(8, (OwnIssue(6, "Calendar crash", "B"),))
     method, url, _headers, payload = client._transport.call_args.args
-    assert (method, url, payload) == ("GET", OPEN_URL, None)
+    assert (method, url) == ("POST", GRAPHQL_URL)
+    assert payload == {
+        "query": OPEN_ISSUES_QUERY,
+        "variables": {"owner": "example-org", "name": "example-repo", "limit": 100},
+    }
+
+
+async def test_only_the_title_as_filed_is_read(
+    make_client: Callable[..., GitHubClient], route: TargetConfig
+) -> None:
+    private = "Login crash: session token in URL, customer Acme"
+    client = make_client(
+        reply(
+            node(3, title=private, history=renamed_from("Login crash")),
+            node(2, title=private, history={"nodes": [{}]}),
+            node(1, title=private, history=renamed_from(None)),
+            node(1, title=private, history={"nodes": [None]}),
+        )
+    )
+    assert (await client.open_issues(route)).own == (OwnIssue(3, "Login crash", "B"),)
+
+
+@pytest.mark.parametrize(("typed", "hinted"), [("Login crash", True), ("Session token Acme", False)])
+async def test_renamed_issue_never_shows_or_reveals_its_new_title(
+    make_client: Callable[..., GitHubClient],
+    route: TargetConfig,
+    make_interaction: InteractionFactory,
+    typed: str,
+    hinted: bool,
+) -> None:
+    client = make_client(
+        reply(
+            node(
+                41,
+                title="Login crash: session token in URL, customer Acme",
+                body=render_body("Bob", post_url(), ()),
+                history=renamed_from("Login crash"),
+            )
+        )
+    )
+    interaction = make_interaction()
+    await modal_with(route, client.open_issues, typed).on_submit(interaction)
+    embed, _view = fresh_preview(interaction)
+    expected = [f"[#41]({post_url()}) `Login crash`\n{HINT_NOTE}"] if hinted else []
+    assert hint_values(embed) == expected
 
 
 @pytest.mark.parametrize(
     ("replies", "status"),
     [
-        ([(200, {"items": []}, {})], 200),
+        ([(200, {"data": {"repository": None}}, {})], 200),
+        ([(200, {"errors": [{"message": "Secret title words"}]}, {})], 200),
         ([(404, None, {})], 404),
         ([(500, None, {})] * MAX_ATTEMPTS, 500),
         ([(429, None, {"retry-after": "3600"})], 429),
@@ -470,10 +595,9 @@ async def test_reporters_words_never_reach_github(
     route: TargetConfig,
     make_interaction: InteractionFactory,
 ) -> None:
-    client = make_client((200, [], {}))
+    client = make_client(reply())
     title = 'crash" repo:other-org/secret OR org:other-org is:closed'
     await modal_with(route, client.open_issues, title).on_submit(make_interaction())
     assert client._transport.await_count == 2
     for recorded in client._transport.call_args_list:
-        assert "secret" not in recorded.args[1] and "other-org" not in str(recorded.args[3])
-    assert client._transport.call_args.args[1] == OPEN_URL
+        assert "secret" not in str(recorded.args[3]) and "other-org" not in str(recorded.args[3])

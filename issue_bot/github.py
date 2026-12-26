@@ -34,7 +34,7 @@ BACKOFF_CAP = 8.0  # seconds
 MAX_RETRY_WAIT = 60.0  # seconds; a longer requested wait fails at once (DD-10)
 RETRY_STATUSES = frozenset({500, 502, 503, 504})
 LABEL_COLOR = "c5def5"  # the colour new labels get; any later colour change happens on GitHub
-LOOKUP_PAGE_SIZE = 100  # newest issues and pull requests read per listing (GitHub's page maximum)
+LOOKUP_PAGE_SIZE = 100  # newest issues and pull requests searched for an earlier filing of the same summary
 
 # Option ids are GraphQL String, not ID: a String! variable is accepted for the nullable
 # singleSelectOptionId, while an ID! declaration fails with variableMismatch.
@@ -59,6 +59,17 @@ SET_TRACK_MUTATION = (
     "mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {"
     " track: updateProjectV2ItemFieldValue(input: {projectId: $project, itemId: $item,"
     " fieldId: $field, value: {singleSelectOptionId: $option}}) { projectV2Item { id } } }"
+)
+# ``viewerDidAuthor`` is true only for issues written by the token's own App. ``history`` holds the
+# first rename, whose ``previousTitle`` is the title as filed, or the first transfer if that came
+# earlier: GitHub keeps this record itself, so editing the issue can't change it.
+OPEN_ISSUES_LIMIT = 100  # newest open issues read (GitHub's page maximum)
+OPEN_ISSUES_QUERY = (
+    "query($owner: String!, $name: String!, $limit: Int!) {"
+    " repository(owner: $owner, name: $name) { issues(first: $limit, states: [OPEN],"
+    " orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number title body viewerDidAuthor"
+    " history: timelineItems(first: 1, itemTypes: [RENAMED_TITLE_EVENT, TRANSFERRED_EVENT])"
+    " { nodes { ... on RenamedTitleEvent { previousTitle } } } } } } }"
 )
 
 # The reply is (status, parsed JSON or None, response headers with lowercased keys).
@@ -119,21 +130,32 @@ class ProjectFields:
 
 
 @dataclass(frozen=True)
-class OpenIssue:
-    """An open issue written by a bot account; its title and body can hold member text."""
+class OwnIssue:
+    """An open issue this App wrote; its title and body can hold member text.
+
+    ``filed_title`` is the title it was created with, never a later one: a title someone wrote on
+    GitHub may be private, so it is not kept at all.
+    """
 
     number: int
-    title: str = field(repr=False)
+    filed_title: str = field(repr=False)
     body: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class OpenIssues:
+    """How many open issues were read, and the ones among them that this App wrote."""
+
+    read: int
+    own: tuple[OwnIssue, ...]
 
 
 class GitHubError(Exception):
     """A GitHub request failed; carries the stage, HTTP status and a rate-limited flag only,
     never response text or header values.
 
-    ``stage`` is ``"token"``, ``"label"``, ``"issue"``, ``"lookup"``,
-    ``"open-issues"``, ``"project"``, ``"project-item"``, ``"project-field"`` or
-    ``"project-track"``; ``status`` is None for a transport failure.
+    ``stage`` is ``"token"``, ``"label"``, ``"issue"``, ``"lookup"``, ``"open-issues"``,
+    ``"project"``, ``"project-item"``, ``"project-field"`` or ``"project-track"``; ``status`` is None for a transport failure.
     ``rate_limited`` is True when GitHub rate-limited the request; ``transient`` is True for a
     transport failure, a retryable 5xx or a rate limit, so a caller may try again later.
     """
@@ -274,6 +296,29 @@ def _parse_project_fields(data: dict[str, Any], project: ProjectConfig) -> Proje
     )
 
 
+def _parse_own_issue(node: Any) -> OwnIssue | None:
+    """Return an OPEN_ISSUES_QUERY node this App wrote, or None for any other or malformed one.
+
+    A transferred issue is left out too: its earlier renames may not have come with it, so the
+    title it was filed with is unknown.
+    """
+    if not isinstance(node, dict) or node.get("viewerDidAuthor") is not True:
+        return None
+    number, title, body, history = (
+        node.get(key) for key in ("number", "title", "body", "history")
+    )
+    events = history.get("nodes") if isinstance(history, dict) else None
+    if not isinstance(events, list):
+        return None
+    if events:
+        event = events[0]
+        # A transfer has no previousTitle, so its title fails the check below.
+        title = event.get("previousTitle") if isinstance(event, dict) else None
+    if type(number) is not int or not isinstance(title, str) or not isinstance(body, str):
+        return None
+    return OwnIssue(number, title, body)
+
+
 def _parse_token_response(data: Any) -> tuple[str, float] | None:
     """Return (token, expires_at epoch) from an access-token response, or None if malformed."""
     if not isinstance(data, dict):
@@ -295,7 +340,7 @@ class GitHubClient:
     """Creates issues and their labels, and adds them to a route's Project, as an App installation.
 
     Also finds an issue filed earlier for the same report, so a report is not filed twice, and
-    lists the open issues bots filed, for the preview's duplicate hints.
+    lists the open issues it filed, for the preview's duplicate hints.
     Caches a repo-scoped token per repo and Project need.
     """
 
@@ -453,51 +498,6 @@ class GitHubClient:
             raise GitHubError("issue", status) from None
         return FiledIssue(data["number"], data["html_url"], data["node_id"])
 
-    async def _newest_issues(
-        self, stage: str, target: TargetConfig, state: str
-    ) -> list[dict[str, Any]]:
-        """Return the issues among the target repo's latest ``LOOKUP_PAGE_SIZE``
-        issues and pull requests in ``state``, newest first; raise GitHubError on any failure."""
-        token = await self._installation_token(target)
-        status, data = await self._request(
-            stage,
-            f"{API_URL}/repos/{target.github_repo}/issues"
-            f"?state={state}&sort=created&direction=desc&per_page={LOOKUP_PAGE_SIZE}",
-            self._headers(token),
-            None,
-            method="GET",
-        )
-        if status == 401:
-            # Never a keyed del: a concurrent filing may already have dropped it.
-            self._tokens.pop(self._token_key(target), None)
-            raise GitHubError(stage, status) from None
-        if status != 200 or not isinstance(data, list):
-            raise GitHubError(stage, status) from None
-        # The issues list includes pull requests; they are never a filed report.
-        return [item for item in data if isinstance(item, dict) and "pull_request" not in item]
-
-    async def open_issues(self, target: TargetConfig) -> tuple[OpenIssue, ...]:
-        """Return the open issues written by a bot account among the target repo's latest
-        ``LOOKUP_PAGE_SIZE`` open issues and pull requests, newest first.
-
-        A malformed item is left out; any failure raises GitHubError (stage ``open-issues``, or
-        ``token`` when no installation token can be had).
-        """
-        issues: list[OpenIssue] = []
-        for item in await self._newest_issues("open-issues", target, "open"):
-            number, title, body, user = (
-                item.get(key) for key in ("number", "title", "body", "user")
-            )
-            if (
-                type(number) is int
-                and isinstance(title, str)
-                and isinstance(body, str)
-                and isinstance(user, dict)
-                and user.get("type") == "Bot"
-            ):
-                issues.append(OpenIssue(number, title, body))
-        return tuple(issues)
-
     async def find_issue(
         self, target: TargetConfig, matches: Callable[[str], bool]
     ) -> FiledIssue | None:
@@ -505,7 +505,25 @@ class GitHubClient:
         pull requests whose body ``matches``, else None; raise GitHubError (stage ``lookup``, or
         ``token`` when no installation token can be had) on any failure.
         """
-        for item in await self._newest_issues("lookup", target, "all"):
+        token = await self._installation_token(target)
+        status, data = await self._request(
+            "lookup",
+            f"{API_URL}/repos/{target.github_repo}/issues"
+            f"?state=all&sort=created&direction=desc&per_page={LOOKUP_PAGE_SIZE}",
+            self._headers(token),
+            None,
+            method="GET",
+        )
+        if status == 401:
+            # Never a keyed del: a concurrent filing may already have dropped it.
+            self._tokens.pop(self._token_key(target), None)
+            raise GitHubError("lookup", status) from None
+        if status != 200 or not isinstance(data, list):
+            raise GitHubError("lookup", status) from None
+        for item in data:
+            # The issues list includes pull requests; they are never a filed report.
+            if not isinstance(item, dict) or "pull_request" in item:
+                continue
             body = item.get("body")
             if not isinstance(body, str) or not matches(body):
                 continue
@@ -514,7 +532,7 @@ class GitHubClient:
                 or not isinstance(item.get("html_url"), str)
                 or not isinstance(item.get("node_id"), str)
             ):
-                raise GitHubError("lookup", 200) from None
+                raise GitHubError("lookup", status) from None
             return FiledIssue(item["number"], item["html_url"], item["node_id"])
         return None
 
@@ -539,6 +557,26 @@ class GitHubClient:
         ):
             raise GitHubError(stage, status) from None
         return data["data"]
+
+    async def open_issues(self, target: TargetConfig) -> OpenIssues:
+        """Read the target repo's newest open issues and return the ones this App wrote, newest
+        first, each with the title it was filed with; raise GitHubError (stage ``open-issues``, or
+        ``token`` when no installation token can be had) on any failure.
+        """
+        owner, name = target.github_repo.split("/")
+        data = await self._graphql(
+            "open-issues",
+            target,
+            OPEN_ISSUES_QUERY,
+            {"owner": owner, "name": name, "limit": OPEN_ISSUES_LIMIT},
+        )
+        repository = data.get("repository")
+        issues = repository.get("issues") if isinstance(repository, dict) else None
+        nodes = issues.get("nodes") if isinstance(issues, dict) else None
+        if not isinstance(nodes, list):
+            raise GitHubError("open-issues", 200) from None
+        parsed = (_parse_own_issue(node) for node in nodes)
+        return OpenIssues(len(nodes), tuple(issue for issue in parsed if issue is not None))
 
     @staticmethod
     def _owner(target: TargetConfig) -> str:

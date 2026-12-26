@@ -2,9 +2,9 @@
 
 A hint shows only what the intake channel already shows. ``channel_reports`` keeps the open issues
 this bot filed from a report posted in that same channel (their number, title and thread are
-public there) and drops everything else in the repo, which may be private. A title renamed on
-GitHub shows its new name. The titles are compared
-here, so a reporter's words never go into a GitHub search.
+public there) and drops everything else in the repo, which may be private. Only the title as
+filed is shown and compared: matching on a title changed on GitHub would let someone guess its new
+words. The comparison happens here, so a reporter's words never go into a GitHub search.
 
 Titles are other members' text: ``clean_title`` makes them safe to show, they are hidden from
 ``repr``, and this module never logs.
@@ -15,7 +15,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from issue_bot.github import OpenIssue
+from issue_bot.github import OwnIssue
 from issue_bot.issues import reported_link
 
 HINT_LIMIT = 3
@@ -23,8 +23,8 @@ HINT_TITLE_LIMIT = 80
 HINT_FIELD = "Already reported?"
 HINT_LINE = "[#{number}]({url}) `{title}`"
 HINT_NOTE = (
-    "If one of these is the same as your report, write in its thread and don't press **File**."
-    " This preview then expires and nothing is filed."
+    "If one of these is the same as your report, write in its thread and don't press **File**:"
+    " this preview then expires and nothing is filed. If not, press **File** as usual."
 )
 
 # The match rule. A specific word counts 2 and a general one 1; two titles match when the words
@@ -49,7 +49,7 @@ _POST_URL = re.compile(r"https://discord\.com/channels/[0-9]{1,20}/([0-9]{1,20})
 # Characters that render as nothing but are not in a control or format category.
 _BLANK_CHARACTERS = re.compile(
     "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0"
-    "\U000e0000-\U000e0fff]"
+    "\U000133fc\U00016fe4\U0001d159\U000e0000-\U000e0fff]"
 )
 
 
@@ -79,11 +79,10 @@ def clean_title(title: str) -> str:
     return line
 
 
-def channel_reports(issues: Sequence[OpenIssue], channel_id: int) -> tuple[EarlierReport, ...]:
+def channel_reports(issues: Sequence[OwnIssue], channel_id: int) -> tuple[EarlierReport, ...]:
     """Return the issues that were filed from a report posted in the channel, in the given order.
 
-    The author line's link is trusted only in ``OpenIssue``s, which are all written by a bot
-    account, and only as an exact Discord message link into this channel.
+    The author line's link counts only as an exact Discord message link into this channel.
     """
     reports: list[EarlierReport] = []
     for issue in issues:
@@ -91,7 +90,7 @@ def channel_reports(issues: Sequence[OpenIssue], channel_id: int) -> tuple[Earli
         post = _POST_URL.fullmatch(link) if link is not None else None
         if post is None or int(post.group(1)) != channel_id:
             continue
-        title = clean_title(issue.title)
+        title = clean_title(issue.filed_title)
         if title:
             reports.append(EarlierReport(issue.number, title, post.group(0)))
     return tuple(reports)

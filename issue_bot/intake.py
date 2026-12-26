@@ -29,7 +29,7 @@ from discord import app_commands
 
 from issue_bot.complexity import Complexity, rate
 from issue_bot.config import QuestionStyle, TargetConfig, UnroutedCommands
-from issue_bot.github import GitHubError, OpenIssue
+from issue_bot.github import GitHubError, OpenIssues
 from issue_bot.handler import IssueCandidate, candidate_from_submission
 from issue_bot.hints import (
     HINT_FIELD,
@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 CandidateHook = Callable[[discord.Message, IssueCandidate], Awaitable[None]]
 FilingCheck = Callable[[TargetConfig], Awaitable[None]]
 TrackLookup = Callable[[TargetConfig], Awaitable[tuple[str, ...]]]
-ReportSearch = Callable[[TargetConfig], Awaitable[tuple[OpenIssue, ...]]]
+ReportSearch = Callable[[TargetConfig], Awaitable[OpenIssues]]
 
 TITLE_MAX_LENGTH = THREAD_NAME_LIMIT  # Owner's choice: a title is never cut in the thread name.
 ANSWER_MAX_LENGTH = 4000  # Discord's maximum text-input length.
@@ -336,6 +336,16 @@ class PreviewView(discord.ui.View):
                 for index, name in enumerate(self.track_options)
             ]
 
+    def _closing_edit(self, author_name: str) -> dict[str, discord.Embed]:
+        """Return the embed to send when the preview closes: without its hints, whose advice on
+        pressing **File** is no longer true. Empty, keeping the embed as it is, without hints."""
+        if not self.draft.hints:
+            return {}
+        self.draft = replace(self.draft, hints=())
+        return {
+            "embed": preview_embed(self.draft, author_name, track_row=bool(self.track_options))
+        }
+
     def _keep_deadline(self) -> None:
         # discord.py 2.7.1 resets the expiry to now + timeout before every callback; the
         # timeout setter puts it back on the deadline.
@@ -415,12 +425,20 @@ class PreviewView(discord.ui.View):
             self._closed = True
             self.stop()
             logger.info("refused second file %s interaction_id=%s", self.issue_type, interaction.id)
-            await interaction.response.edit_message(content=ALREADY_FILED_REPLY, view=None)
+            await interaction.response.edit_message(
+                content=ALREADY_FILED_REPLY,
+                view=None,
+                **self._closing_edit(interaction.user.display_name),
+            )
             return
         self.report.filed = True
         self._closed = True
         self.stop()
-        await interaction.response.edit_message(content=FILING_REPLY, view=None)
+        await interaction.response.edit_message(
+            content=FILING_REPLY,
+            view=None,
+            **self._closing_edit(interaction.user.display_name),
+        )
         await _post_and_file(
             interaction, self.issue_type, self.target, self.on_candidate, self.draft
         )
@@ -440,7 +458,8 @@ class PreviewView(discord.ui.View):
         )
 
     async def on_timeout(self) -> None:
-        """Edit the preview to ``PREVIEW_EXPIRED_REPLY``, keeping its embed; nothing is filed.
+        """Edit the preview to ``PREVIEW_EXPIRED_REPLY``, keeping its embed bar the hints; nothing
+        is filed.
 
         Does nothing once a sibling preview filed the report, where "nothing was filed" is false.
         """
@@ -452,7 +471,9 @@ class PreviewView(discord.ui.View):
         )
         try:
             await self.interaction.edit_original_response(
-                content=PREVIEW_EXPIRED_REPLY, view=None
+                content=PREVIEW_EXPIRED_REPLY,
+                view=None,
+                **self._closing_edit(self.interaction.user.display_name),
             )
         except discord.HTTPException as exc:
             logger.error(
@@ -498,7 +519,7 @@ class IntakeModal(discord.ui.Modal):
         self.on_candidate = on_candidate
         # Reads the route's Track options on a fresh submit; an Edit reuses the preview's.
         self.track_lookup = track_lookup
-        # Reads the repo's open issues on a fresh submit; an Edit reuses what the preview read.
+        # Reads the open issues this bot filed on a fresh submit; an Edit reuses what the preview read.
         self.report_search = report_search
         # The preview an Edit reopened this modal from; None for a fresh report.
         self.preview = preview
@@ -608,23 +629,33 @@ class IntakeModal(discord.ui.Modal):
 
         A fresh submit reads them through ``report_search`` within ``FILING_CHECK_TIMEOUT``; an
         Edit compares with the ones its preview read. A reporter who can't read the channel's
-        history gets none, since a hint would show a post they can't see. Any failure is a
-        WARNING without member text, and no hints: it never raises.
+        history gets none, since a hint would show a post they can't see. A read logs its counts,
+        so hints that never work can be noticed. Any failure is a WARNING without member text,
+        and no hints: it never raises.
         """
         nothing: tuple[tuple[EarlierReport, ...], tuple[EarlierReport, ...]] = ((), ())
         if self.preview is None and self.report_search is None:
             return nothing
         try:
+            if not interaction.permissions.read_message_history:
+                return nothing
             if self.preview is not None:
                 reports = self.preview.earlier_reports
-            elif not interaction.permissions.read_message_history:
-                return nothing
-            else:
-                issues = await asyncio.wait_for(
-                    self.report_search(self.target), FILING_CHECK_TIMEOUT
-                )
-                reports = channel_reports(issues, self.target.channel_id)
-            return reports, similar_reports(title, reports)
+                return reports, similar_reports(title, reports)
+            issues = await asyncio.wait_for(self.report_search(self.target), FILING_CHECK_TIMEOUT)
+            reports = channel_reports(issues.own, self.target.channel_id)
+            hints = similar_reports(title, reports)
+            logger.info(
+                "earlier reports for %s interaction_id=%s: read %d open issues,"
+                " %d by this bot, %d from this channel, %d shown",
+                self.issue_type,
+                interaction.id,
+                issues.read,
+                len(issues.own),
+                len(reports),
+                len(hints),
+            )
+            return reports, hints
         except GitHubError as exc:
             logger.warning(
                 "could not read earlier reports for %s interaction_id=%s: %s stage=%s status=%s",
