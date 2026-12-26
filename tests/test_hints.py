@@ -601,3 +601,13 @@ async def test_reporters_words_never_reach_github(
     assert client._transport.await_count == 2
     for recorded in client._transport.call_args_list:
         assert "secret" not in str(recorded.args[3]) and "other-org" not in str(recorded.args[3])
+
+
+def test_the_query_asks_for_the_first_rename_and_for_transfers() -> None:
+    """A title renamed to something private stays private only while the query asks for exactly this.
+
+    The oldest rename holds the title as filed, and a transferred issue may have lost it.
+    """
+    history = OPEN_ISSUES_QUERY.split("history: timelineItems(")[1].split(")")[0]
+    assert history == "first: 1, itemTypes: [RENAMED_TITLE_EVENT, TRANSFERRED_EVENT]"
+    assert "previousTitle" in OPEN_ISSUES_QUERY and "currentTitle" not in OPEN_ISSUES_QUERY
