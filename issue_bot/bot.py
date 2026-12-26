@@ -18,6 +18,7 @@ from issue_bot.intake import (
     TRACK_OPTION_LIMIT,
     CandidateHook,
     FilingCheck,
+    ReportSearch,
     TrackLookup,
     discord_error_fields,
     intake_command,
@@ -304,9 +305,11 @@ class IssueBot(discord.Client):
     ``project``, after that route's access check, and warns when its Track field has more
     options than the preview can show. ``track_lookup``, when set, reads a route's Track
     options for the private preview (only on a route whose ``project`` has ``track_field``).
+    ``report_search``, when set, reads a route's open issues for the preview's duplicate hints.
     Production wires ``filing_hook`` as ``on_candidate``, ``GitHubClient.check_access`` as
-    ``filing_check``, ``GitHubClient.project_fields`` as ``project_check`` and
-    ``GitHubClient.track_options`` as ``track_lookup`` in ``__main__``.
+    ``filing_check``, ``GitHubClient.project_fields`` as ``project_check``,
+    ``GitHubClient.track_options`` as ``track_lookup`` and ``GitHubClient.open_issues`` as
+    ``report_search`` in ``__main__``.
     """
 
     def __init__(
@@ -316,6 +319,7 @@ class IssueBot(discord.Client):
         filing_check: FilingCheck | None = None,
         project_check: ProjectCheck | None = None,
         track_lookup: TrackLookup | None = None,
+        report_search: ReportSearch | None = None,
     ) -> None:
         super().__init__(intents=build_intents())
         self.config = config
@@ -323,6 +327,7 @@ class IssueBot(discord.Client):
         self.filing_check = filing_check
         self.project_check = project_check
         self.track_lookup = track_lookup
+        self.report_search = report_search
         self._startup_checked: bool = False
         self.tree = IntakeTree(self)
         self._guild = discord.Object(id=config.guild_id)
@@ -336,6 +341,7 @@ class IssueBot(discord.Client):
                     self.on_candidate,
                     self.filing_check,
                     track_lookup=self.track_lookup,
+                    report_search=self.report_search,
                 ),
                 guild=self._guild,
             )

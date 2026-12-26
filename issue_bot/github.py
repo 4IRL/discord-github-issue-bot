@@ -34,7 +34,7 @@ BACKOFF_CAP = 8.0  # seconds
 MAX_RETRY_WAIT = 60.0  # seconds; a longer requested wait fails at once (DD-10)
 RETRY_STATUSES = frozenset({500, 502, 503, 504})
 LABEL_COLOR = "c5def5"  # the colour new labels get; any later colour change happens on GitHub
-LOOKUP_PAGE_SIZE = 100  # newest issues and pull requests searched for an earlier filing of the same summary
+LOOKUP_PAGE_SIZE = 100  # newest issues and pull requests read per listing (GitHub's page maximum)
 
 # Option ids are GraphQL String, not ID: a String! variable is accepted for the nullable
 # singleSelectOptionId, while an ID! declaration fails with variableMismatch.
@@ -118,12 +118,22 @@ class ProjectFields:
         )
 
 
+@dataclass(frozen=True)
+class OpenIssue:
+    """An open issue written by a bot account; its title and body can hold member text."""
+
+    number: int
+    title: str = field(repr=False)
+    body: str = field(repr=False)
+
+
 class GitHubError(Exception):
     """A GitHub request failed; carries the stage, HTTP status and a rate-limited flag only,
     never response text or header values.
 
-    ``stage`` is ``"token"``, ``"label"``, ``"issue"``, ``"lookup"``, ``"project"``,
-    ``"project-item"``, ``"project-field"`` or ``"project-track"``; ``status`` is None for a transport failure.
+    ``stage`` is ``"token"``, ``"label"``, ``"issue"``, ``"lookup"``,
+    ``"open-issues"``, ``"project"``, ``"project-item"``, ``"project-field"`` or
+    ``"project-track"``; ``status`` is None for a transport failure.
     ``rate_limited`` is True when GitHub rate-limited the request; ``transient`` is True for a
     transport failure, a retryable 5xx or a rate limit, so a caller may try again later.
     """
@@ -284,7 +294,8 @@ def _parse_token_response(data: Any) -> tuple[str, float] | None:
 class GitHubClient:
     """Creates issues and their labels, and adds them to a route's Project, as an App installation.
 
-    Also finds an issue filed earlier for the same report, so a report is not filed twice.
+    Also finds an issue filed earlier for the same report, so a report is not filed twice, and
+    lists the open issues bots filed, for the preview's duplicate hints.
     Caches a repo-scoped token per repo and Project need.
     """
 
@@ -442,18 +453,16 @@ class GitHubClient:
             raise GitHubError("issue", status) from None
         return FiledIssue(data["number"], data["html_url"], data["node_id"])
 
-    async def find_issue(
-        self, target: TargetConfig, matches: Callable[[str], bool]
-    ) -> FiledIssue | None:
-        """Return the newest issue among the target repo's latest ``LOOKUP_PAGE_SIZE`` issues and
-        pull requests whose body ``matches``, else None; raise GitHubError (stage ``lookup``, or
-        ``token`` when no installation token can be had) on any failure.
-        """
+    async def _newest_issues(
+        self, stage: str, target: TargetConfig, state: str
+    ) -> list[dict[str, Any]]:
+        """Return the issues among the target repo's latest ``LOOKUP_PAGE_SIZE``
+        issues and pull requests in ``state``, newest first; raise GitHubError on any failure."""
         token = await self._installation_token(target)
         status, data = await self._request(
-            "lookup",
+            stage,
             f"{API_URL}/repos/{target.github_repo}/issues"
-            f"?state=all&sort=created&direction=desc&per_page={LOOKUP_PAGE_SIZE}",
+            f"?state={state}&sort=created&direction=desc&per_page={LOOKUP_PAGE_SIZE}",
             self._headers(token),
             None,
             method="GET",
@@ -461,13 +470,42 @@ class GitHubClient:
         if status == 401:
             # Never a keyed del: a concurrent filing may already have dropped it.
             self._tokens.pop(self._token_key(target), None)
-            raise GitHubError("lookup", status) from None
+            raise GitHubError(stage, status) from None
         if status != 200 or not isinstance(data, list):
-            raise GitHubError("lookup", status) from None
-        for item in data:
-            # The issues list includes pull requests; they are never a filed report.
-            if not isinstance(item, dict) or "pull_request" in item:
-                continue
+            raise GitHubError(stage, status) from None
+        # The issues list includes pull requests; they are never a filed report.
+        return [item for item in data if isinstance(item, dict) and "pull_request" not in item]
+
+    async def open_issues(self, target: TargetConfig) -> tuple[OpenIssue, ...]:
+        """Return the open issues written by a bot account among the target repo's latest
+        ``LOOKUP_PAGE_SIZE`` open issues and pull requests, newest first.
+
+        A malformed item is left out; any failure raises GitHubError (stage ``open-issues``, or
+        ``token`` when no installation token can be had).
+        """
+        issues: list[OpenIssue] = []
+        for item in await self._newest_issues("open-issues", target, "open"):
+            number, title, body, user = (
+                item.get(key) for key in ("number", "title", "body", "user")
+            )
+            if (
+                type(number) is int
+                and isinstance(title, str)
+                and isinstance(body, str)
+                and isinstance(user, dict)
+                and user.get("type") == "Bot"
+            ):
+                issues.append(OpenIssue(number, title, body))
+        return tuple(issues)
+
+    async def find_issue(
+        self, target: TargetConfig, matches: Callable[[str], bool]
+    ) -> FiledIssue | None:
+        """Return the newest issue among the target repo's latest ``LOOKUP_PAGE_SIZE`` issues and
+        pull requests whose body ``matches``, else None; raise GitHubError (stage ``lookup``, or
+        ``token`` when no installation token can be had) on any failure.
+        """
+        for item in await self._newest_issues("lookup", target, "all"):
             body = item.get("body")
             if not isinstance(body, str) or not matches(body):
                 continue
@@ -476,7 +514,7 @@ class GitHubClient:
                 or not isinstance(item.get("html_url"), str)
                 or not isinstance(item.get("node_id"), str)
             ):
-                raise GitHubError("lookup", status) from None
+                raise GitHubError("lookup", 200) from None
             return FiledIssue(item["number"], item["html_url"], item["node_id"])
         return None
 

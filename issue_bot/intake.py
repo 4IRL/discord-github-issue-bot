@@ -5,6 +5,9 @@ it in place (the field and buttons carry no member text, and a band press logs n
 route whose Project has a ``track_field``, a fresh submit reads the Track options through
 ``track_lookup`` and the preview gets an optional Track dropdown (row 2) and a **Track** field;
 the pick survives Edit, which reuses the old preview's options. A failed lookup shows no row.
+Through ``report_search`` a fresh submit also reads the channel's earlier open reports, and the
+preview names the ones with a similar title (``hints``); Edit compares the new title with the
+reports already read. A failed or slow read shows no hints.
 Its **File** button posts the public summary and hands it to ``on_candidate``; **Edit** reopens
 the modal prefilled; an expired preview files nothing. Previews of one report share a
 ``Report``, so once one is filed a second **File** or an Edit submit gets
@@ -26,8 +29,15 @@ from discord import app_commands
 
 from issue_bot.complexity import Complexity, rate
 from issue_bot.config import QuestionStyle, TargetConfig, UnroutedCommands
-from issue_bot.github import GitHubError
+from issue_bot.github import GitHubError, OpenIssue
 from issue_bot.handler import IssueCandidate, candidate_from_submission
+from issue_bot.hints import (
+    HINT_FIELD,
+    EarlierReport,
+    channel_reports,
+    hint_text,
+    similar_reports,
+)
 from issue_bot.issue_type import IssueType
 from issue_bot.issues import PREVIEW_LINK, render_body
 from issue_bot.threads import THREAD_NAME_LIMIT
@@ -37,12 +47,14 @@ logger = logging.getLogger(__name__)
 CandidateHook = Callable[[discord.Message, IssueCandidate], Awaitable[None]]
 FilingCheck = Callable[[TargetConfig], Awaitable[None]]
 TrackLookup = Callable[[TargetConfig], Awaitable[tuple[str, ...]]]
+ReportSearch = Callable[[TargetConfig], Awaitable[tuple[OpenIssue, ...]]]
 
 TITLE_MAX_LENGTH = THREAD_NAME_LIMIT  # Owner's choice: a title is never cut in the thread name.
 ANSWER_MAX_LENGTH = 4000  # Discord's maximum text-input length.
 MODAL_TIMEOUT = 1800  # Seconds an open modal is kept; a later submit fails in Discord, unfiled (DD-10).
 # Seconds; Discord needs the modal within 3 s of the command. It also bounds the Track lookup
-# after a fresh submit's defer, so the preview never waits long (DD-1).
+# and the search for earlier reports, which run together after a fresh submit's defer, so the
+# preview never waits longer than this (DD-1).
 FILING_CHECK_TIMEOUT = 2.0
 TRACK_OPTION_LIMIT = 25  # Discord's maximum select options.
 TRACK_LABEL_LIMIT = 100  # Discord's maximum option label.
@@ -144,7 +156,8 @@ class Draft:
 
     ``suggested`` is the rules' band, ``complexity`` the band to file, and ``overridden`` whether
     the reporter pressed a band button; ``track`` is the Project Track option to set (None: no
-    pick). None is member text, so they stay in repr.
+    pick). None is member text, so they stay in repr. ``hints`` are the earlier reports the
+    preview names as possible duplicates.
     """
 
     title: str = field(repr=False)
@@ -153,6 +166,7 @@ class Draft:
     complexity: Complexity
     overridden: bool
     track: str | None = None
+    hints: tuple[EarlierReport, ...] = field(default=(), repr=False)
 
 
 @dataclass
@@ -172,7 +186,8 @@ def preview_embed(draft: Draft, author_name: str, track_row: bool = False) -> di
     A body past ``PREVIEW_EMBED_LIMIT`` is cut and ends with ``PREVIEW_SHORTENED_NOTE``; the
     filed issue is never cut (DD-3). A **Complexity** field shows the band to file:
     ``COMPLEXITY_CHOSEN`` once the reporter has pressed a band, else ``COMPLEXITY_SUGGESTED``.
-    With ``track_row``, a **Track** field follows it: the pick, or ``TRACK_NONE``.
+    With ``track_row``, a **Track** field follows it: the pick, or ``TRACK_NONE``. A draft with
+    ``hints`` gets the ``HINT_FIELD`` field last, just above the buttons.
     """
     text = render_body(author_name, PREVIEW_LINK, draft.answers)
     if len(text) > PREVIEW_EMBED_LIMIT:
@@ -185,6 +200,8 @@ def preview_embed(draft: Draft, author_name: str, track_row: bool = False) -> di
     embed.add_field(name=COMPLEXITY_FIELD, value=value)
     if track_row:
         embed.add_field(name=TRACK_FIELD, value=draft.track or TRACK_NONE)
+    if draft.hints:
+        embed.add_field(name=HINT_FIELD, value=hint_text(draft.hints), inline=False)
     return embed
 
 
@@ -266,6 +283,7 @@ class PreviewView(discord.ui.View):
         interaction: discord.Interaction,
         track_options: tuple[str, ...] = (),
         report: Report | None = None,
+        earlier_reports: tuple[EarlierReport, ...] = (),
     ) -> None:
         super().__init__(timeout=PREVIEW_TIMEOUT)
         self.issue_type = issue_type
@@ -276,6 +294,8 @@ class PreviewView(discord.ui.View):
         self.interaction = interaction
         # Shared by every preview of one intake session; a fresh submit starts a new one.
         self.report = report if report is not None else Report()
+        # The channel's earlier reports read at the fresh submit; an Edit compares with them again.
+        self.earlier_reports = earlier_reports
         self._closed = False
         self._deadline = time.monotonic() + PREVIEW_TIMEOUT
         self._band_buttons: dict[Complexity, discord.ui.Button] = {
@@ -470,6 +490,7 @@ class IntakeModal(discord.ui.Modal):
         draft: Draft | None = None,
         preview: PreviewView | None = None,
         track_lookup: TrackLookup | None = None,
+        report_search: ReportSearch | None = None,
     ) -> None:
         super().__init__(title=f"New {issue_type}", timeout=MODAL_TIMEOUT)
         self.issue_type = issue_type
@@ -477,6 +498,8 @@ class IntakeModal(discord.ui.Modal):
         self.on_candidate = on_candidate
         # Reads the route's Track options on a fresh submit; an Edit reuses the preview's.
         self.track_lookup = track_lookup
+        # Reads the repo's open issues on a fresh submit; an Edit reuses what the preview read.
+        self.report_search = report_search
         # The preview an Edit reopened this modal from; None for a fresh report.
         self.preview = preview
         self.questions = target.questions[issue_type]
@@ -528,14 +551,17 @@ class IntakeModal(discord.ui.Modal):
             else:
                 await interaction.response.send_message(BLANK_TITLE_EDIT_REPLY, ephemeral=True)
             return
-        options, track = await self._track_choices(interaction)
+        # Together, so the preview waits FILING_CHECK_TIMEOUT at most; neither raises.
+        (options, track), (earlier_reports, hints) = await asyncio.gather(
+            self._track_choices(interaction), self._duplicate_hints(interaction, title)
+        )
         suggested = rate(self.issue_type, answers)
         if self.preview is not None and self.preview.draft.overridden:
             # An override sticks across Edit; an unpressed draft is re-rated.
             complexity, overridden = self.preview.draft.complexity, True
         else:
             complexity, overridden = suggested, False
-        draft = Draft(title, answers, suggested, complexity, overridden, track)
+        draft = Draft(title, answers, suggested, complexity, overridden, track, hints)
         # Always a fresh preview with its own deadline, even if the old one expired (DD-6).
         view = PreviewView(
             self.issue_type,
@@ -545,6 +571,7 @@ class IntakeModal(discord.ui.Modal):
             interaction,
             track_options=options,
             report=self.preview.report if self.preview is not None else None,
+            earlier_reports=earlier_reports,
         )
         logger.info("previewed %s interaction_id=%s", self.issue_type, interaction.id)
         embed = preview_embed(
@@ -573,6 +600,55 @@ class IntakeModal(discord.ui.Modal):
         # Only after the edit lands: a failed edit leaves the old preview usable (DD-13).
         self.preview._closed = True
         self.preview.stop()
+
+    async def _duplicate_hints(
+        self, interaction: discord.Interaction, title: str
+    ) -> tuple[tuple[EarlierReport, ...], tuple[EarlierReport, ...]]:
+        """Return the channel's earlier open reports and the ones whose title is like ``title``.
+
+        A fresh submit reads them through ``report_search`` within ``FILING_CHECK_TIMEOUT``; an
+        Edit compares with the ones its preview read. A reporter who can't read the channel's
+        history gets none, since a hint would show a post they can't see. Any failure is a
+        WARNING without member text, and no hints: it never raises.
+        """
+        nothing: tuple[tuple[EarlierReport, ...], tuple[EarlierReport, ...]] = ((), ())
+        if self.preview is None and self.report_search is None:
+            return nothing
+        try:
+            if self.preview is not None:
+                reports = self.preview.earlier_reports
+            elif not interaction.permissions.read_message_history:
+                return nothing
+            else:
+                issues = await asyncio.wait_for(
+                    self.report_search(self.target), FILING_CHECK_TIMEOUT
+                )
+                reports = channel_reports(issues, self.target.channel_id)
+            return reports, similar_reports(title, reports)
+        except GitHubError as exc:
+            logger.warning(
+                "could not read earlier reports for %s interaction_id=%s: %s stage=%s status=%s",
+                self.issue_type,
+                interaction.id,
+                type(exc).__name__,
+                exc.stage,
+                exc.status,
+            )
+        except TimeoutError:
+            logger.warning(
+                "could not read earlier reports for %s interaction_id=%s: timeout",
+                self.issue_type,
+                interaction.id,
+            )
+        except Exception as exc:
+            # The preview must still show; log the type only, never its text.
+            logger.warning(
+                "could not read earlier reports for %s interaction_id=%s: %s",
+                self.issue_type,
+                interaction.id,
+                type(exc).__name__,
+            )
+        return nothing
 
     async def _track_choices(
         self, interaction: discord.Interaction
@@ -641,6 +717,7 @@ def intake_command(
     on_candidate: CandidateHook,
     filing_check: FilingCheck | None = None,
     track_lookup: TrackLookup | None = None,
+    report_search: ReportSearch | None = None,
 ) -> app_commands.Command:
     """Return the slash command that opens the report modal in a routed intake channel.
 
@@ -648,7 +725,8 @@ def intake_command(
 
     When ``filing_check`` is set, it must pass within ``FILING_CHECK_TIMEOUT`` before the
     modal opens; otherwise the member gets ``FILING_UNAVAILABLE_REPLY`` privately.
-    ``track_lookup`` is handed to the modal, which reads the Track options after a submit.
+    ``track_lookup`` and ``report_search`` are handed to the modal, which reads the Track
+    options and the channel's earlier reports after a submit.
     """
 
     # A closure: Command needs a real function, and functools.partial has no __globals__.
@@ -705,7 +783,13 @@ def intake_command(
                 await interaction.response.send_message(FILING_UNAVAILABLE_REPLY, ephemeral=True)
                 return
         await interaction.response.send_modal(
-            IntakeModal(issue_type, target, on_candidate, track_lookup=track_lookup)
+            IntakeModal(
+                issue_type,
+                target,
+                on_candidate,
+                track_lookup=track_lookup,
+                report_search=report_search,
+            )
         )
 
     return app_commands.Command(

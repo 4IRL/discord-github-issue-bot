@@ -57,6 +57,13 @@ def reports_link(body: str, link: str) -> bool:
     return body.split("\n", 1)[0].rstrip("\r").endswith(f"{AUTHOR_LINK_SEPARATOR}{link}")
 
 
+def reported_link(body: str) -> str | None:
+    """Return the link that ends ``render_body``'s author line, or None when the first line isn't one."""
+    first_line = body.split("\n", 1)[0].rstrip("\r")
+    author, separator, link = first_line.rpartition(AUTHOR_LINK_SEPARATOR)
+    return link if separator and author.startswith("Reported by `") else None
+
+
 def issue_body(candidate: IssueCandidate) -> str:
     """Return the issue body: the author and message link, then one section per answered question (or a placeholder)."""
     return render_body(candidate.author_name, candidate.message_url, candidate.answers)

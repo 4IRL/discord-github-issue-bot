@@ -308,6 +308,7 @@ def make_interaction(make_message: MessageFactory) -> InteractionFactory:
             id=interaction_id,
             channel_id=channel_id,
             channel=channel,
+            permissions=discord.Permissions(read_message_history=True),
             user=SimpleNamespace(id=user_id, display_name=display_name, mention=f"<@{user_id}>"),
             response=response,
             followup=SimpleNamespace(send=AsyncMock()),

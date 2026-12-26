@@ -1453,6 +1453,9 @@ def test_main_runs_bot_with_token(
     track_lookup = init_kwargs["track_lookup"]
     assert isinstance(track_lookup.__self__, GitHubClient)
     assert track_lookup.__func__ is GitHubClient.track_options
+    report_search = init_kwargs["report_search"]
+    assert isinstance(report_search.__self__, GitHubClient)
+    assert report_search.__func__ is GitHubClient.open_issues
 
 
 def test_main_builds_github_client(
@@ -1460,7 +1463,10 @@ def test_main_builds_github_client(
 ) -> None:
     recorded: dict[str, tuple[object, ...]] = {}
     sentinel = SimpleNamespace(
-        check_access=AsyncMock(), project_fields=AsyncMock(), track_options=AsyncMock()
+        check_access=AsyncMock(),
+        project_fields=AsyncMock(),
+        track_options=AsyncMock(),
+        open_issues=AsyncMock(),
     )
 
     class StubBot:
