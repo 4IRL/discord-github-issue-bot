@@ -41,7 +41,7 @@ All are recommended options built for the owner to confirm.
   `report_search=` in `__main__.py`).
 - **DD-2 List, not search:** the bot reads the repo's 100 newest open issues and
   compares titles itself. META-PLAN expected GitHub's search. With a list the reporter's words never
-  leave the bot, so no qualifier or quote can widen anything, and it uses the main hourly limit
+  leave the bot, so no qualifier or quote can widen anything, and it uses GraphQL's hourly limit
   instead of search's 30 a minute. Cost: an open report older than the 100 newest gets no hint.
 - **DD-3 The link** goes to the earlier Discord post, whose thread holds the GitHub link. It opens
   for every channel member; a private repo's link opens only for people with access.
