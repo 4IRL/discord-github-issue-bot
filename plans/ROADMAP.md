@@ -76,17 +76,18 @@ component.
 ## Current state
 
 <!-- Capability-level only: one row per capability above. Code-level detail (what files
-exist, what the schema is) is META-PLAN's Baseline; do not restate it here. Update the
-"as of" date whenever a row changes, which is normally at a phase-status change. -->
+exist, what the schema is) is META-PLAN's Baseline; do not restate it here. The
+"as of" date moves at every fold-back, so one older than the last merged feature shows a
+skipped fold-back. -->
 
-*As of 2026-10-29.*
+*As of 2026-12-27.*
 
 | # | Capability | State | Delivered by |
 |---|---|---|---|
 | 1 | Slash-command capture | done — `/bug` and `/feature` modals in each routed channel | Phases 1, 1.5 |
 | 2 | Per-type questions | done — per-route, per-type question sets fill the modal; private preview with File and Edit | Phase 2 |
 | 3 | Complexity rating | done — rule-based S/M/L/XL rating with a `complexity:<band>` label, overridable in the private preview | Phase 3 |
-| 4 | Issue filed and on the roadmap | done — filed with its type and complexity labels and a body of one section per answer; on a route with a Project, added with Status, Effort and the reporter's Track | Phases 1 (filed), 2 (structured body), 3 (roadmap) |
+| 4 | Issue filed and on the roadmap | done — filed with its type and complexity labels and a body of one section per answer; on a route with a Project, added with Status and Effort; the reporter's Track is set too, but that hasn't been tried live yet | Phases 1 (filed), 2 (structured body), 3 (roadmap) |
 | 5 | Link posted back | done — issue number, title and link in the thread (or a reply on the summary) | Phase 1 |
 | 6 | Multiple targets | done — a route file maps channels to repos, from one process or several containers | Phases 1 (portable config), 1.5 (routes, instances) |
 
@@ -206,9 +207,10 @@ the project under its portable name early and later work never has to rename fil
 
 ## Maintaining this file
 
-- **Who updates it:** the `/run-feature` fold-back that merges a phase's last remaining
-  feature flips that phase's status, refreshes the Current-state rows it changed, and collapses
-  the finished phase to one line, in the same PR. Vision changes are made deliberately by
+- **Who updates it:** every `/run-feature` fold-back refreshes the Current-state rows its
+  feature changed or first proved, and the *As of* date. The one that merges a phase's last
+  remaining feature also checks the rows of every capability the phase advances, flips its
+  status and collapses it to one line, in the same PR. Vision changes are made deliberately by
   the owner, never as a side effect of a feature session.
 - **History policy:** this file is forward-looking. Pivots, superseded designs and the
   story of how the plan changed live in git history and decision records, not here.
