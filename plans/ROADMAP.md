@@ -3,7 +3,7 @@
 > **What this file owns.** The project's *intent*: the end state it is driving toward, the
 > capabilities that define "done", the coarse phases that get there and why they are
 > ordered that way. It changes rarely: when the vision, a phase boundary or a phase's
-> status changes.
+> status changes. Only the Current state table is refreshed after every feature.
 >
 > **What it does not own.** Feature IDs, feature status, branches, PRs, effort points,
 > code-level facts (files, routes, schemas) and per-phase close-out detail all live in

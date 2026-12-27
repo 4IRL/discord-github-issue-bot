@@ -628,7 +628,8 @@ opening line describes.*
   Once every channel takes reports (F19), the `HELP_HERE` / `HELP_ELSEWHERE` / `HELP_NO_CHANNEL`
   lines and the `routes` and `unrouted` arguments go.
 - A change to a preview or Retry button or field name must keep the help text true;
-  `tests/test_help.py` fails when a control it names no longer exists.
+  `tests/test_help.py` fails when the preview and Retry buttons and the ones it names differ, but it
+  can't see a new field that isn't a button.
 
 ## Deferred follow-ups (confirmed, unscheduled, no F-ID yet)
 
@@ -790,7 +791,8 @@ opening line describes.*
   the File press's 15-minute followup token (only `SUBMITTED_REPLY` is lost, F13 pass1-DD-4); during
   an outage the startup checks retry before giving up. No live Retry smoke check yet.
 - **F14 live check.** `/help` has had no live run recorded: it is `docs/SMOKE-TEST.md` §2 step 8
-  (the reply on a phone, the channel link, and a second account that can't see the intake channel).
+  (the channel link, and a second account that can't see the intake channel), plus reading the reply
+  on a phone (PR #33).
 - **F14 accepted limits.** `/help` doesn't link `docs/COMPLEXITY.md`, which its intake asked for: the link
   would show the bot's own repo to every member and may not open for them, so one line explains the
   bands (plan DD-4). Only its command names, control names, bands and time limit are checked against
