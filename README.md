@@ -6,12 +6,14 @@ The code itself is target-agnostic: it holds no 4irl values (never as a code def
 
 ## Status
 
-F2 (thread per report), F3 (per-type questions with a private preview before filing), F4 (S/M/L/XL complexity triage), F5 (issue filing), F6 (roadmap placement), F7 (issue link in the thread), F8 (routes: several intake channels, each filing to its own repo, from the route file), F10 (slash-command intake), F12 (each report filed once), F13 (retries and rate limits) and F17 (Track dropdown in the preview) exist: the bot registers `/bug` and `/feature` and files each report as described under [Reporting](#reporting). The thread is named from the title, and the issue gets its type's label plus one `complexity:<band>` label. A filed issue is logged by issue type, message id, message URL, thread id and issue URL. On success the bot posts the issue number, complexity band, title and link in the thread (`Filed as GitHub issue #<number> (complexity <band>): <title>` with the link on the next line, no preview card); if filing fails it posts a fixed error reply there with a **Retry** button (see [Retries](#retries)). With no thread, either goes as a reply to the summary message. On a route with a `project` table the link message's third line carries the roadmap note: "Added to the roadmap." or "Couldn't finish adding it to the roadmap; the owner can fix it by hand." On a route whose `project` table has `track_field`, the bot also sets the item's Track from the preview's Track dropdown.
+F2 (thread per report), F3 (per-type questions with a private preview before filing), F4 (S/M/L/XL complexity triage), F5 (issue filing), F6 (roadmap placement), F7 (issue link in the thread), F8 (routes: several intake channels, each filing to its own repo, from the route file), F10 (slash-command intake), F12 (each report filed once), F13 (retries and rate limits), F14 (help command) and F17 (Track dropdown in the preview) exist: the bot registers `/bug`, `/feature` and `/help`, and files each report as described under [Reporting](#reporting). The thread is named from the title, and the issue gets its type's label plus one `complexity:<band>` label. A filed issue is logged by issue type, message id, message URL, thread id and issue URL. On success the bot posts the issue number, complexity band, title and link in the thread (`Filed as GitHub issue #<number> (complexity <band>): <title>` with the link on the next line, no preview card); if filing fails it posts a fixed error reply there with a **Retry** button (see [Retries](#retries)). With no thread, either goes as a reply to the summary message. On a route with a `project` table the link message's third line carries the roadmap note: "Added to the roadmap." or "Couldn't finish adding it to the roadmap; the owner can fix it by hand." On a route whose `project` table has `track_field`, the bot also sets the item's Track from the preview's Track dropdown.
 
-- The commands are synced to the `DISCORD_GUILD_ID` guild only, once per start. Outside a routed intake channel they are refused, or ignored with no reply when `UNROUTED_COMMANDS=ignore`.
+- The commands are synced to the `DISCORD_GUILD_ID` guild only, once per start. Outside a routed intake channel `/bug` and `/feature` are refused and `/help` says where to go; with `UNROUTED_COMMANDS=ignore` all three are ignored with no reply.
 - Each route's intake channel is matched by its `channel_id`; its name, category and guild are only checked at startup, per route (a mismatch logs a warning; a channel the bot cannot see logs an error).
 
 ### Reporting
+
+`/help` explains the steps below to a member, in a private reply only they see. In an intake channel it says reports can be filed there. Anywhere else it names the intake channels that member can see (at most 10), or, with `UNROUTED_COMMANDS=ignore`, it gets no reply, like the other commands. It never contacts GitHub, so it answers even when reports can't be filed. Its text is in `issue_bot/help.py`.
 
 1. Run `/bug` or `/feature` in an intake channel. A "New bug" or "New feature" form opens.
 2. Fill in **Title** (required, up to 100 characters) and the route's questions for that type (one to four, set in the [route file](#configuration); each answer up to 4000 characters), then submit.
@@ -41,7 +43,7 @@ Direction: [`plans/ROADMAP.md`](plans/ROADMAP.md). Next work: [`plans/META-PLAN.
 ### Known limits
 
 - A timeout can still leave an issue filed after an error, so filing re-runs automatically once, and each re-run (automatic or **Retry**) first looks for an issue already linking the same summary message among the repo's 100 newest issues and pull requests. If that lookup fails, the first attempt logs a WARNING and files anyway, while a re-filing stops and posts the error with a **Retry** button. Running the command again is a new report, so check the repo first.
-- `/bug` and `/feature` are registered on Discord's side and persist when the bot stops: a command run while the bot is down fails in Discord ("The application did not respond") and files nothing. A redeploy re-syncs them.
+- `/bug`, `/feature` and `/help` are registered on Discord's side and persist when the bot stops: a command run while the bot is down fails in Discord ("The application did not respond") and files nothing. A redeploy re-syncs them.
 - An open modal expires after 30 minutes, and a bot restart drops every open modal: its submit fails in Discord, and nothing is filed or logged.
 - The private confirmation means only that the summary was posted, not that the issue was filed. The filing outcome (link or error) appears in the thread, or as a reply to the summary when no thread opened; if that post fails too, the outcome shows only in the log (`could not send issue link …` or `could not send filing error …`).
 - The reporter's answers stay visible in the private preview until **File**, and also after an expiry or a failed filing, but the preview is an ephemeral message: Discord keeps it only for the reporter, and it can disappear when they reload or switch clients. A preview over 4096 characters shows only the start of the text, ending with "…preview shortened; the full text will be filed."; the filed issue is never cut.
@@ -50,7 +52,7 @@ Direction: [`plans/ROADMAP.md`](plans/ROADMAP.md). Next work: [`plans/META-PLAN.
 - The **Retry** button is dead after a bot restart or after `RETRY_TIMEOUT` (a day), and a **Retry** press whose acknowledgement fails (an expired interaction or a Discord error) does not re-file: the presser gets a private error reply when Discord still accepts one, and the button stays on the post but no longer responds (Discord shows "This interaction failed"). Then run the command again after checking the repo.
 - Route file changes need a restart.
 - Track options are read once and cached with the Project's ids, so an option added or renamed on the Project shows in the dropdown only after a restart (or after a failed roadmap write drops the cache).
-- Rolling back to a build without slash commands leaves `/bug` and `/feature` registered in the guild but unanswered, until an empty command sync for the guild or removal of the app from the server. Neither path is verified yet; a `--clear-commands` flag is planned in F11 (Phase 4).
+- Rolling back to a build without `/help` removes it at that build's first start, when it syncs its own commands. Rolling back to a build without slash commands leaves all three registered in the guild but unanswered, until an empty command sync for the guild or removal of the app from the server. Neither path is verified yet; a `--clear-commands` flag is planned in F11 (Phase 4).
 
 ## Getting started
 
@@ -184,7 +186,7 @@ stops both: the image's `STOPSIGNAL SIGINT` triggers discord.py's graceful shutd
 
 1. No channel may appear in two containers' route files. Nothing can check this across containers, and both would answer.
 2. A command in a channel no container routes, including any thread (even one in an intake channel), gets Discord's "The application did not respond".
-3. Run the same image version in every container: each one syncs the guild's `/bug`/`/feature` at start, and the last sync wins.
+3. Run the same image version in every container: each one syncs the guild's `/bug`, `/feature` and `/help` at start, and the last sync wins.
 
 One process can also serve several channels from one route file, which is the simpler setup.
 
