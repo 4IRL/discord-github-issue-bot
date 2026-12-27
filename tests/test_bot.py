@@ -1493,14 +1493,14 @@ def test_main_builds_github_client(
 def test_commands_registered_for_guild_only(config: Config) -> None:
     bot = IssueBot(config)
     guild_commands = bot.tree.get_commands(guild=discord.Object(111))
-    assert sorted(command.name for command in guild_commands) == ["bug", "feature"]
+    assert sorted(command.name for command in guild_commands) == ["bug", "feature", "help"]
     assert bot.tree.get_commands() == []
 
 
 def test_two_routes_register_one_command_set(two_route_config: Config) -> None:
     bot = IssueBot(two_route_config)
     guild_commands = bot.tree.get_commands(guild=discord.Object(111))
-    assert sorted(command.name for command in guild_commands) == ["bug", "feature"]
+    assert sorted(command.name for command in guild_commands) == ["bug", "feature", "help"]
     assert bot.tree.get_commands() == []
 
 
