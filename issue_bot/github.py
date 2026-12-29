@@ -60,6 +60,17 @@ SET_TRACK_MUTATION = (
     " track: updateProjectV2ItemFieldValue(input: {projectId: $project, itemId: $item,"
     " fieldId: $field, value: {singleSelectOptionId: $option}}) { projectV2Item { id } } }"
 )
+# ``viewerDidAuthor`` is true only for issues written by the token's own App. ``history`` holds the
+# first rename, whose ``previousTitle`` is the title as filed, or the first transfer if that came
+# earlier: GitHub keeps this record itself, so editing the issue can't change it.
+OPEN_ISSUES_LIMIT = 100  # newest open issues read (GitHub's page maximum)
+OPEN_ISSUES_QUERY = (
+    "query($owner: String!, $name: String!, $limit: Int!) {"
+    " repository(owner: $owner, name: $name) { issues(first: $limit, states: [OPEN],"
+    " orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number title body viewerDidAuthor"
+    " history: timelineItems(first: 1, itemTypes: [RENAMED_TITLE_EVENT, TRANSFERRED_EVENT])"
+    " { nodes { ... on RenamedTitleEvent { previousTitle } } } } } } }"
+)
 
 # The reply is (status, parsed JSON or None, response headers with lowercased keys).
 Transport = Callable[
@@ -118,12 +129,33 @@ class ProjectFields:
         )
 
 
+@dataclass(frozen=True)
+class OwnIssue:
+    """An open issue this App wrote; its title and body can hold member text.
+
+    ``filed_title`` is the title it was created with, never a later one: a title someone wrote on
+    GitHub may be private, so it is not kept at all.
+    """
+
+    number: int
+    filed_title: str = field(repr=False)
+    body: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class OpenIssues:
+    """How many open issues were read, and the ones among them that this App wrote."""
+
+    read: int
+    own: tuple[OwnIssue, ...]
+
+
 class GitHubError(Exception):
     """A GitHub request failed; carries the stage, HTTP status and a rate-limited flag only,
     never response text or header values.
 
-    ``stage`` is ``"token"``, ``"label"``, ``"issue"``, ``"lookup"``, ``"project"``,
-    ``"project-item"``, ``"project-field"`` or ``"project-track"``; ``status`` is None for a transport failure.
+    ``stage`` is ``"token"``, ``"label"``, ``"issue"``, ``"lookup"``, ``"open-issues"``,
+    ``"project"``, ``"project-item"``, ``"project-field"`` or ``"project-track"``; ``status`` is None for a transport failure.
     ``rate_limited`` is True when GitHub rate-limited the request; ``transient`` is True for a
     transport failure, a retryable 5xx or a rate limit, so a caller may try again later.
     """
@@ -264,6 +296,29 @@ def _parse_project_fields(data: dict[str, Any], project: ProjectConfig) -> Proje
     )
 
 
+def _parse_own_issue(node: Any) -> OwnIssue | None:
+    """Return an OPEN_ISSUES_QUERY node this App wrote, or None for any other or malformed one.
+
+    A transferred issue is left out too: its earlier renames may not have come with it, so the
+    title it was filed with is unknown.
+    """
+    if not isinstance(node, dict) or node.get("viewerDidAuthor") is not True:
+        return None
+    number, title, body, history = (
+        node.get(key) for key in ("number", "title", "body", "history")
+    )
+    events = history.get("nodes") if isinstance(history, dict) else None
+    if not isinstance(events, list):
+        return None
+    if events:
+        event = events[0]
+        # A transfer has no previousTitle, so its title fails the check below.
+        title = event.get("previousTitle") if isinstance(event, dict) else None
+    if type(number) is not int or not isinstance(title, str) or not isinstance(body, str):
+        return None
+    return OwnIssue(number, title, body)
+
+
 def _parse_token_response(data: Any) -> tuple[str, float] | None:
     """Return (token, expires_at epoch) from an access-token response, or None if malformed."""
     if not isinstance(data, dict):
@@ -284,7 +339,8 @@ def _parse_token_response(data: Any) -> tuple[str, float] | None:
 class GitHubClient:
     """Creates issues and their labels, and adds them to a route's Project, as an App installation.
 
-    Also finds an issue filed earlier for the same report, so a report is not filed twice.
+    Also finds an issue filed earlier for the same report, so a report is not filed twice, and
+    lists the open issues it filed, for the preview's duplicate hints.
     Caches a repo-scoped token per repo and Project need.
     """
 
@@ -501,6 +557,26 @@ class GitHubClient:
         ):
             raise GitHubError(stage, status) from None
         return data["data"]
+
+    async def open_issues(self, target: TargetConfig) -> OpenIssues:
+        """Read the target repo's newest open issues and return the ones this App wrote, newest
+        first, each with the title it was filed with; raise GitHubError (stage ``open-issues``, or
+        ``token`` when no installation token can be had) on any failure.
+        """
+        owner, name = target.github_repo.split("/")
+        data = await self._graphql(
+            "open-issues",
+            target,
+            OPEN_ISSUES_QUERY,
+            {"owner": owner, "name": name, "limit": OPEN_ISSUES_LIMIT},
+        )
+        repository = data.get("repository")
+        issues = repository.get("issues") if isinstance(repository, dict) else None
+        nodes = issues.get("nodes") if isinstance(issues, dict) else None
+        if not isinstance(nodes, list):
+            raise GitHubError("open-issues", 200) from None
+        parsed = (_parse_own_issue(node) for node in nodes)
+        return OpenIssues(len(nodes), tuple(issue for issue in parsed if issue is not None))
 
     @staticmethod
     def _owner(target: TargetConfig) -> str:

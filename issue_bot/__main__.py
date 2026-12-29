@@ -28,6 +28,7 @@ def main() -> None:
         filing_check=github.check_access,
         project_check=github.project_fields,
         track_lookup=github.track_options,
+        report_search=github.open_issues,
     ).run(config.discord_token, log_handler=None)
 
 
