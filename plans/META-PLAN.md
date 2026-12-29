@@ -46,10 +46,10 @@ is the backup). Add those rows (prose instructions, followed as written); `PR li
 **★FOCUS: `F11` — Deploy on `c4i`** (blocked on homelab#P3; branch `feature/deploy-c4i`).
 
 Phases 1 through 3 are complete on `main`; in Phase 4, each report is filed at most once (F12),
-failures are retried, with a Retry button on a filing error (F13), and `/help` explains how to
-report (F14). F11's live deploy waits on homelab's `c4i` Docker stage (homelab Phase 3); F15 is in
-review and F16 is runnable now. Phase 5 (self-service registration: F18, then F19) is queued after
-Phase 4.
+failures are retried, with a Retry button on a filing error (F13), `/help` explains how to
+report (F14), and the preview names likely duplicates (F15). F11's live deploy waits on homelab's
+`c4i` Docker stage (homelab Phase 3); F16 is runnable now. Phase 5 (self-service registration: F18, then F19) is
+queued after Phase 4.
 
 <!-- Two or three sentences at most: what is runnable today, what is gated and on what.
 Shipped work is git's record (`gh pr list --state merged`), not this file's. -->
@@ -78,7 +78,6 @@ on each route's intake channel, plus F5's GitHub App (README § Discord setup an
 **Next F-ID:** `F20`
 
 - [ ] **F11** (added 2026-10-28): Phase 4: deploy on `c4i` (the Pi 4) as a container with automatic restart, a memory limit, a health check and readable logs, deployed by one documented command over `ssh c4i`; folds in the deferred `--clear-commands` follow-up.
-- [ ] **F15** (added 2026-10-28): Phase 4 quality of life: duplicate-issue hints.
 - [ ] **F16** (added 2026-10-28): Phase 4 quality of life: more issue types, declared in the route file rather than in code.
 - [ ] **F18** (added 2026-11-17): Add a `/register` command to the Discord bot that pulls up a modal and prompts the user for a github repo link. We will need to reconfigure the way an app ID is stored and recalled (currently in `.env`). If the repo is already linked, relay that to the user. If not, register it and check if the GitHub App is installed for that repo. If not, prompt the user to navigate GitHub to install it.
 - [ ] **F19** (added 2026-11-17): Create a configurability to the bot, allowing the user to have a bot instance listen to all Discord channels and map to any number of GitHub repos. Rather than carry hardcoded values in the `.env`, the bot could be invoked in any channel within the Discord guild/server. The issue/feature modal will have a drop-down that corresponds with the registered repos.
@@ -90,10 +89,9 @@ on each route's intake channel, plus F5's GitHub App (README § Discord setup an
 | Order | Feature | Effort | Depends on | Phase |
 |---|---|---|---|---|
 | ★ 1 | **F11** — Deploy on `c4i` **[FOCUS]** | M | homelab#P3 (c4i Docker stage) | 4 |
-| 2 | **F15** — Duplicate-issue hints in the preview | M | soft: F13; couples: F17 | 4 |
-| 3 | **F16** — Issue types from the route file | L | soft: F6, F17; couples: F4, F8, F14 | 4 |
-| 4 | **F18** — Repo registry and `/register` | XL | couples: F11, F16 | 5 |
-| 5 | **F19** — Any-channel intake with a repo dropdown | L | F18; couples: F14, F16 | 5 |
+| 2 | **F16** — Issue types from the route file | L | soft: F6, F17; couples: F4, F8, F14 | 4 |
+| 3 | **F18** — Repo registry and `/register` | XL | couples: F11, F16 | 5 |
+| 4 | **F19** — Any-channel intake with a repo dropdown | L | F18; couples: F14, F15, F16 | 5 |
 
 <!-- *Depends on* holds dependency edges in the grammar of
 /home/rmila/Code/_STRONGHOLD/plans/roadmap.md §3.1 *Dependency edges and `NEXT.md`*, which is
@@ -117,10 +115,10 @@ gate), unsplit like `cond:`; any other text not in the grammar is reported, neve
 superseded row (Feature cell struck through with `~~`, *Depends on* starting `**superseded`)
 holds its supersession note, not edges; readers skip it. -->
 
-**Effort tally (remaining).** 15 pts (S=1 / M=2 / L=3 / XL=5): Phase 4 7 (F11, F15, F16),
+**Effort tally (remaining).** 13 pts (S=1 / M=2 / L=3 / XL=5): Phase 4 5 (F11, F16),
 Phase 5 8 (F18, F19).
 
-**Shipped (Phase 4):** 1 pts since 2026-12-27, last F14.
+**Shipped (Phase 4):** 3 pts since 2026-12-27, last F15.
 
 ---
 
@@ -132,14 +130,13 @@ Phase 5 8 (F18, F19).
 | Feature | Status | Branch | PR |
 |---|---|---|---|
 | **F11 — Deploy on `c4i`** ★FOCUS | pending | `feature/deploy-c4i` | — |
-| **F15 — Duplicate-issue hints** | in-review | `feature/duplicate-hints` | [#34](https://github.com/4IRL/discord-github-issue-bot/pull/34) |
 | **F16 — Issue types from the route file** | pending | `feature/route-issue-types` | — |
 | **F18 — Repo registry and `/register`** | pending | `feature/repo-registry` | — |
 | **F19 — Any-channel intake with a repo dropdown** | pending | `feature/any-channel-intake` | — |
 
 ---
 
-## Baseline: the codebase as it exists today (`main` at PR #33, `89de007`)
+## Baseline: the codebase as it exists today (`main` at PR #34, `6802241`)
 
 > The Assumed starting state for every remaining feature unless its section says
 > otherwise. Describe what *is*, never what changed.
@@ -205,18 +202,19 @@ exist (checked by F5, 2026-10-18). `DISCORD_GUILD_ID` is also the one guild the 
 synced to.
 
 **Key modules / UI.** Slash-command intake lives in `issue_bot/intake.py`.
-`intake_command(issue_type, routes, unrouted, on_candidate, filing_check=None, track_lookup=None)` builds one guild
-command per `IssueType` (`/bug`, `/feature`) and looks the route up with
+`intake_command(issue_type, routes, unrouted, on_candidate, filing_check=None, track_lookup=None,
+report_search=None)` builds one guild command per `IssueType` (`/bug`, `/feature`) and looks the route up with
 `routes.get(interaction.channel_id)` at call time (a thread's own id is unrouted). With no route it
 sends the private `INTAKE_REFUSAL` (logged `refused …`), or with `UnroutedCommands.IGNORE` returns
 without responding (logged `ignored <type> outside this instance's routes interaction_id=…
 channel_id=…`). Otherwise it runs `filing_check(target)` within
 `FILING_CHECK_TIMEOUT` (2 s): on a `GitHubError`, a timeout or any other error it sends the
 private `FILING_UNAVAILABLE_REPLY` and opens no modal. Then it opens `IntakeModal(issue_type,
-target, on_candidate, draft=None, preview=None, track_lookup=None)`: a required Title (`ui.Label`-wrapped
+target, on_candidate, draft=None, preview=None, track_lookup=None,
+report_search=None)`: a required Title (`ui.Label`-wrapped
 `TextInput`, max 100 = `THREAD_NAME_LIMIT`), then one `TextInput` per
 `target.questions[issue_type]` (`answer_inputs`, max `ANSWER_MAX_LENGTH` 4000), prefilled from a
-`Draft(title, answers, suggested, complexity, overridden, track=None)` when one is given, and a 30-minute
+`Draft(title, answers, suggested, complexity, overridden, track=None, hints=())` when one is given, and a 30-minute
 timeout. `on_submit` rates the answers (`suggested`); the band is the previous draft's when that
 draft was `overridden` (an override sticks across Edit), else `suggested`. A fresh `on_submit`
 defers privately (`thinking=True`), normalizes the title (no letter or digit gets
@@ -231,7 +229,15 @@ pick or `TRACK_NONE`) with a `PreviewView`; nothing is posted or filed (logged
 track options for <type> interaction_id=…: <type> stage=… status=…` (`: timeout`, or type only)
 and shows no row. The type's `track_defaults` name is pre-selected only when it is among the
 first `TRACK_OPTION_LIMIT` (25) options (else silently none). An Edit reuses the old preview's
-options and pick (a cleared pick stays cleared) and never re-queries. `PreviewView` (fixed `PREVIEW_TIMEOUT` 600 s deadline from
+options and pick (a cleared pick stays cleared) and never re-queries. Together with that lookup
+(`asyncio.gather`, so the preview still waits 2 s at most), `_duplicate_hints` awaits
+`report_search(target)` (`ReportSearch`, wired to `GitHubClient.open_issues`) and keeps the open
+issues this App filed from a report in the route's channel; matching ones go in `Draft.hints` and
+show in a last `HINT_FIELD` field ("Already reported?"). A member without Read Message History gets
+none. A read logs counts only (`earlier reports for <type> interaction_id=…: read … open issues, …
+by this bot, … from this channel, … shown`); a failure is a WARNING `could not read earlier reports
+for <type> interaction_id=…: …` and shows none. An Edit compares its new title with
+`PreviewView.earlier_reports` and never re-queries. `PreviewView` (fixed `PREVIEW_TIMEOUT` 600 s deadline from
 the submit; each button press trims the view's timeout back to it) has S/M/L/XL buttons on row 0
 (the current band `primary`, set by `_paint`), File and Edit on row 1 and, when it has
 `track_options`, a `discord.ui.Select` on row 2 (`TRACK_PLACEHOLDER`, `min_values=0`,
@@ -242,7 +248,8 @@ pick `default`):
 - the **Track** select (`_pick_track`) works the same way, setting `Draft.track` (or `None`);
 - **File** sets its close guard and the shared `Report.filed` latch before any `await` (when the
   latch is already set it answers `ALREADY_FILED_REPLY` instead, logged `refused second file
-  <type> interaction_id=…`), acks with `FILING_REPLY` (buttons removed, embed kept), then runs
+  <type> interaction_id=…`), acks with `FILING_REPLY` (buttons and hint field removed, rest of the
+  embed kept), then runs
   `_post_and_file`: post the public summary `**New <type>** from <@id>:
   <escaped title>` with `AllowedMentions.none()` and `suppress_embeds=True` (a missing channel or
   Discord error gets `SUMMARY_FAILED_REPLY` and files nothing), hand `(summary, candidate)` to
@@ -252,14 +259,21 @@ pick `default`):
   one expired, sharing the old view's `Report`); a blank title gets `BLANK_TITLE_EDIT_REPLY`; an
   Edit submitted after the report was filed gets `ALREADY_FILED_REPLY` (logged `refused edit of
   filed <type> interaction_id=…`); the old view closes only after the edit lands;
-- expiry edits the preview to `PREVIEW_EXPIRED_REPLY`, buttons removed and embed kept, and files
-  nothing (logged `preview expired <type> interaction_id=…`); it does nothing once a sibling
-  preview filed the report.
+- expiry edits the preview to `PREVIEW_EXPIRED_REPLY`, buttons and hint field removed and the
+  rest of the embed kept, and files nothing (logged `preview expired <type>
+  interaction_id=…`); it does nothing once a sibling preview filed the report.
 
 `Report` (a dataclass with one `filed: bool`) is one intake session: a fresh submit starts one,
 and every preview its Edits open shares it, so the session files once (F12). `filed` marks the
 File press, not a successful filing: a File whose summary post then fails still ends the session.
 The guard is in-process only.
+
+`issue_bot/hints.py` (pure, never logs) holds the hint rules: `channel_reports(issues, channel_id)`
+keeps issues whose author line (`issues.reported_link`) links a message in that channel;
+`similar_reports(title, reports)` returns at most `HINT_LIMIT` (3), closest first, scored on shared
+word stems (`MATCH_SCORE`, `MATCH_SHARE`; English only; `tests/title_pairs.py` holds the scored
+examples); `clean_title` makes a title safe inside a code span. A hint links the earlier Discord
+post, not GitHub, and shows the title as filed, never a later rename.
 
 `IntakeModal.on_error`, `PreviewView.on_error` and `bot.RetryView.on_error` share `report_error`: type, issue type,
 `modal`/`preview`/`retry`, interaction id, status and code (`discord_error_fields`), never `exc_info`,
@@ -267,7 +281,7 @@ and a private `INTAKE_ERROR_REPLY`. Every reply failure is caught and logged.
 
 `issue_bot/bot.py`: `IssueBot(discord.Client)` with the guilds intent only (no message
 intents, no `on_message`). `IssueBot(config, on_candidate=open_issue_thread,
-filing_check=None, project_check=None, track_lookup=None)` registers the two report commands and
+filing_check=None, project_check=None, track_lookup=None, report_search=None)` registers the two report commands and
 `/help` (each with `config.routes` and `config.unrouted`) on `IntakeTree` (a `CommandTree` whose
 `on_error` logs type, command, interaction id, status and code) with `guild=` always set. `setup_hook`
 runs once per process. It syncs the commands to the configured guild (`synced N commands to
@@ -315,7 +329,8 @@ transport=None, clock=time.time, sleep=asyncio.sleep)` mints an App JWT, then an
 per `(repo id, has project)` until 5 minutes before expiry (dropped on a 401).
 `create_issue(target, title, body, labels)` POSTs to `repos/<target.github_repo>/issues` and
 returns `FiledIssue(number, html_url, node_id)`, or raises `GitHubError(stage, status)` (`stage` is
-`token`, `label`, `issue`, `lookup`, `project`, `project-item`, `project-field` or `project-track`; `status` is None on a
+`token`, `label`, `issue`, `lookup`, `open-issues`, `project`, `project-item`,
+`project-field` or `project-track`; `status` is None on a
 transport failure, 200 for a GraphQL `errors` body or a lookup mismatch).
 Every request goes through `_request(stage, url, headers, payload, method="POST", *,
 idempotent=True)`; the injectable `Transport` returns `(status, data, headers)` (header keys
@@ -333,6 +348,10 @@ outside the except block; `GitHubError.transient` is a status of None, 500/502/5
 `None`; any failure is `GitHubError` stage `lookup` (`token` when no token can be had; a 401 drops
 the cached token; a matching item with a malformed number, URL or node id is `lookup` with status
 200).
+`open_issues(target)` (GraphQL `OPEN_ISSUES_QUERY`, stage `open-issues`) reads the
+`OPEN_ISSUES_LIMIT` (100) newest open issues and returns `OpenIssues(read, own)`: the count, and an
+`OwnIssue(number, filed_title, body)` for each one this App wrote (`viewerDidAuthor`), with its
+title from before any rename; transferred issues are left out.
 `project_fields(target)` (GraphQL `PROJECT_FIELDS_QUERY` on `GRAPHQL_URL`) resolves the
 route's Project node id, Status field and option and Effort field and one option per
 `Complexity` band by name into a frozen `ProjectFields`, plus, when the route names a
@@ -395,11 +414,12 @@ or as a reply to the summary message when no thread opened, always with
 doubling, returns the sent message (or `None`), and logs a final failure as `could not send
 <issue link|filing error> …` by type, status, code and ids. Any other exception reaches
 `PreviewView.on_error`. `issue_bot/__main__.py` builds the client, wires `filing_hook` and
-`filing_check=github.check_access`, `project_check=github.project_fields` and
-`track_lookup=github.track_options`, and runs at INFO with `log_handler=None` (discord loggers never at DEBUG).
+`filing_check=github.check_access`, `project_check=github.project_fields`,
+`track_lookup=github.track_options` and `report_search=github.open_issues`, and
+runs at INFO with `log_handler=None` (discord loggers never at DEBUG).
 
-**Tests & CI.** `.venv/bin/pytest` from the repo root (`pyproject.toml`): 590 tests across
-`tests/test_{handler,config,bot,intake,threads,github,issues,complexity,smoke,help}.py`
+**Tests & CI.** `.venv/bin/pytest` from the repo root (`pyproject.toml`): 657 tests across
+`tests/test_{handler,config,bot,intake,threads,github,issues,complexity,smoke,help,hints}.py`
 (`test_complexity.py` also pins `docs/COMPLEXITY.md`'s thresholds and starting bands, and
 `test_help.py` checks the controls `/help` names against the real `PreviewView` and `RetryView`),
 with Discord interactions and the GitHub transport fully mocked (`make_interaction`, `make_candidate`,
@@ -491,7 +511,7 @@ Parallel features: `/worktree <F-ID>...`.
 
 ## F5 — File the issue in 4IRL/chores4irl · merged (#9)
 
-*Kept because F15 builds on it, and F18 replaces its single-installation auth.*
+*Kept because F18 replaces its single-installation auth.*
 - `issue_bot/issues.py` is the only place an issue body and its labels are formatted
   (`render_body`, which `issue_body` and the preview share; `issue_labels`); later features
   extend it rather than formatting a second body.
@@ -565,8 +585,8 @@ its `organization_projects` scope rule.*
 
 ## F17 — Track dropdown in the private preview · merged (#26)
 
-*Kept because F15 shares the preview with its Track row, F16 reshapes the `IssueType` its
-per-type defaults key on, and F19 must look Track options up for the repo picked in the modal.*
+*Kept because F16 reshapes the `IssueType` its per-type defaults key on, and F19 must look
+Track options up for the repo picked in the modal.*
 - The Track row is a `discord.ui.Select` on `PreviewView` row 2, present only when the route's
   project names a `track_field` and the lookup returned options; its pick is `Draft.track`,
   carried across Edit like the band override and into `IssueCandidate.track`. A new preview
@@ -600,8 +620,7 @@ per-type defaults key on, and F19 must look Track options up for the repo picked
 
 ## F13 — Retry and rate limits · merged (#31)
 
-*Kept because F15's search call must go through its rate-limit handling, and F18's
-per-installation token minting runs through `_request`.*
+*Kept because F18's per-installation token minting runs through `_request`.*
 - Every GitHub request goes through `GitHubClient._request` (Baseline *GitHub filing*): rate
   limits are honored for every request, transport errors and 5xx are retried only when
   `idempotent`; a new non-idempotent write passes `idempotent=False`. A new read or search adds
@@ -630,6 +649,20 @@ opening line describes.*
 - A change to a preview or Retry button or field name must keep the help text true;
   `tests/test_help.py` fails when the preview and Retry buttons and the ones it names differ, but it
   can't see a new field that isn't a button.
+
+## F15 — Duplicate hints in the private preview · merged (#34)
+
+*Kept because F19 breaks its assumption that the route's channel is where the report is posted.*
+- A hint may name only an open issue this App filed from a report posted in the channel the member
+  is in, and only to a member who can read that channel's history: the rest of a repo may be
+  private. Today that channel is `target.channel_id`; once any channel can file into any registered
+  repo (F19), filter by the channel the command was run in, never by repo alone.
+- Show and match only the title as filed (`OwnIssue.filed_title`): matching a renamed title would
+  let a member guess its new words.
+- `PreviewView.earlier_reports` belongs to the repo read at the fresh submit; an Edit that changes
+  the repo (F19) must read again or show no hints.
+- Hints find reports by the author line `render_body` writes, so changing that line's format loses
+  every earlier report.
 
 ## Deferred follow-ups (confirmed, unscheduled, no F-ID yet)
 
@@ -798,6 +831,13 @@ opening line describes.*
   bands (plan DD-4). Only its command names, control names, bands and time limit are checked against
   the code; its other sentences can go out of date. An older image that shares the token and starts
   last removes `/help` until a newer one restarts.
+- **F15 live check.** Duplicate hints have had no live run recorded: it is `docs/SMOKE-TEST.md` §2
+  step 9. Unproven until then: that GitHub's `viewerDidAuthor` is true for issues the App filed (if
+  the log's "by this bot" count stays 0, no hint ever shows) and that the read finishes in 2 s.
+- **F15 accepted limits.** Recorded in the plan and README *Duplicate hints*: only the 100 newest
+  open issues are read; the match rule knows English only, misses duplicates told in other words and
+  flags some look-alikes; a report whose Discord post was deleted still shows, with a dead link,
+  until its issue is closed.
 - **Drop the pre-rename `allowWrite` path.** `.claude/settings.json` still lists
   `/home/rmila/Code/c4i-issue-bot`; removing it is an optional owner edit in its own small
   PR (agents can't write that file).
@@ -846,38 +886,6 @@ with `buildx`. (c) The live deploy is a live side effect: it needs the owner's g
 
 **Session.** `/run-feature F11` on branch `feature/deploy-c4i`; plan at
 `plans/feature/deploy-c4i/deploy-c4i.md`.
-
----
-
-## F15 — Duplicate-issue hints in the preview · Phase 4 · Effort M · (added 2026-10-28)
-
-**Goal.** The private preview lists a few existing issues in the route's repo whose titles look
-like the report's, so the reporter can stop before filing a duplicate. Feature-list line F15.
-
-**Rank rationale.** Quality of life, rule-based (no LLM, ROADMAP *Principles*).
-
-**Dependencies.** soft: F13; couples: F17. The search call should go through F13's
-rate-limit handling, and the hints share the preview with F17's Track row.
-
-**Sizing.** unscored (intake estimate M); split check pending.
-
-**Assumed starting state** = **Baseline** (F13 merged: the search goes through `_request`'s
-retry, per F13's kept contract).
-
-**Expected end state** (repo-checkable):
-- The preview shows up to N likely duplicates (number, title, link) from a GitHub search
-  scoped to the route's repo; a search failure shows no hints and never blocks the preview.
-- Hint text from GitHub is member text for logging purposes (Standing invariant 2).
-- All suites green; Standing invariants untouched.
-
-**Test-suite deltas.** Mocked search results, empty results and a failed search.
-
-**Open risks / decisions.** (a) The match rule (title terms, open issues only) and N.
-(b) The search API's own rate limit (30/min) and its time inside the interaction deadline.
-(c) The embed space the hints take beside the 4096-character description.
-
-**Session.** `/run-feature F15` on branch `feature/duplicate-hints`; plan at
-`plans/feature/duplicate-hints/duplicate-hints.md`.
 
 ---
 
@@ -987,9 +995,9 @@ Feature-list line F19.
 
 **Rank rationale.** Completes Phase 5; needs F18's registry for the dropdown's options.
 
-**Dependencies.** F18; couples: F14, F16. F14's `/help` (PR #33) says which channels take
-reports and stays silent in shared-token mode, and F16's type set plans around that mode; F19 drops
-both constraints.
+**Dependencies.** F18; couples: F14, F15, F16. F15's hints assume the route's channel (F15's kept
+contract). F14's `/help` (PR #33) says which channels take reports and stays silent in shared-token
+mode, and F16's type set plans around that mode; F19 drops both constraints.
 
 **Sizing.** unscored (intake estimate L); split check pending.
 
@@ -1008,6 +1016,8 @@ both constraints.
   permissions the bot needs guild-wide.
 - With no registered repo, the command replies privately pointing at `/register`.
 - `/help` answers the same way in every channel (F14's kept contract).
+- Duplicate hints name only reports posted in the channel the command was run in (F15's kept
+  contract).
 - ROADMAP capabilities 1 and 6 are reworded for any-channel intake at the F19 session.
 - All suites green; Standing invariants untouched.
 
@@ -1031,23 +1041,23 @@ Phase 1:    done       (F1 #2; F9 rename #5; F2 threads #7; F5 filing #9; F10 in
 Phase 1.5:  done       (F8 routes #17)
 Phase 2:    done       (F3 questions + preview #19)
 Phase 3:    done       (F4 rating #21; F6 roadmap #24; F17 Track #26)
-Phase 4:    filing track:   (F12 dedup #28; F13 retry #31) ┄► F15
+Phase 4:    filing track:   done   (F12 dedup #28; F13 retry #31)
             deploy track:   homelab#P3 (c4i Docker stage) ──► ★ F11
-            QoL track:      (F14 help #33) ⇄ F16   (F16 soft after F6, F17)
-Phase 5:    registry track: F18 ──► F19   (F18 ⇄ F11, F16; F19 ⇄ F14, F16)
+            QoL track:      (F14 help #33; F15 hints #34)   F16   (⇄ F14; soft after F6, F17)
+Phase 5:    registry track: F18 ──► F19   (F18 ⇄ F11, F16; F19 ⇄ F14, F15, F16)
 ```
 
-- **Hard chains:** F18 → F19; homelab#P3 → F11 (external). F1–F10, F12–F14 and F17 have
-  shipped; refs to them stay valid, so F15 and F16 have no unmet hard prerequisite.
+- **Hard chains:** F18 → F19; homelab#P3 → F11 (external). F1–F10, F12–F15 and F17 have
+  shipped; refs to them stay valid, so F16 has no unmet hard prerequisite.
 - **Soft preferences:** F6 and F17 (both shipped) before F16, so the type schema covers the
-  route keys once. F13 (shipped) before F15, so the search call is rate-limited.
+  route keys once.
 - **Couplings to honor:** F16 puts per-route settings under `[routes.<name>]` beside F6's
-  `project` table (F8's and F6's kept contracts). F17 ↔ F15: F15 adds to the private preview
-  beside F17's Track row (F17's kept contract). F14 ↔ F16: `/help` lists the types F16 makes
-  configurable (F14's kept contract). F11 and F16 keep the synced command set
-  route-agnostic. F18 ↔ F11: the deploy mounts a writable registry volume.
+  `project` table (F8's and F6's kept contracts). F14 ↔ F16: `/help` lists the types F16 makes
+  configurable (F14's kept contract). F11 and F16 keep the synced command set route-agnostic.
+  F18 ↔ F11: the deploy mounts a writable registry volume.
   F18 ↔ F16: both reshape the route file; whichever lands second rebases its schema. F19 ↔ F14:
-  F19 rewrites `/help`'s channel lines. F19 ↔ F16: F19 retires shared-token mode, which F16's open
+  F19 rewrites `/help`'s channel lines. F19 ↔ F15: F19 re-scopes duplicate hints to the channel the
+  command was run in (F15's kept contract). F19 ↔ F16: F19 retires shared-token mode, which F16's open
   decision (a) plans around; whichever runs second drops that constraint.
 
 ---
