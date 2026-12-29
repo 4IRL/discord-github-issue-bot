@@ -188,6 +188,7 @@ The log shows `synced 3 commands to guild <DISCORD_GUILD_ID>`. In the test chann
 6. Run `/bug`, submit, press **Edit**, submit again and leave the new preview for 10 minutes. That same message says it expired, and nothing is filed.
 7. Run `/bug`, submit, press **Edit** in one Discord client and **File** in another, then submit the Edit. The preview shows "This report was already filed, so nothing more was posted. Check the channel for its link.", one issue is filed, and the log shows `refused edit of filed bug …`.
 8. Run `/help` in the test channel, then in another channel. Each time you get a private reply headed "How to file a report", with its lists laid out properly. The first says you can file from this channel; the second links the test channel. Repeat the second from an account that can't see the test channel: the reply names no channel.
+9. Run `/bug` with the Title of a report filed in step 1, slightly reworded. The preview ends with an **Already reported?** field naming that issue's number and title, and its link opens the earlier post in the channel. The log shows `earlier reports for bug …: read <n> open issues, <n> by this bot, …`, with "by this bot" above 0. Rename that issue on GitHub, adding a word, and run `/bug` again: the hint still shows the title as you filed it. Then write an issue with that same title by hand on GitHub and run `/bug` again: the hand-written issue is not named. Let these previews expire.
 
 ## 3. Failure path
 
