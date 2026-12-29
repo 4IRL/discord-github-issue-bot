@@ -45,10 +45,11 @@ is the backup). Add those rows (prose instructions, followed as written); `PR li
 
 **★FOCUS: `F11` — Deploy on `c4i`** (blocked on homelab#P3; branch `feature/deploy-c4i`).
 
-Phases 1 through 3 are complete on `main`; in Phase 4, each report is filed at most once (F12)
-and failures are retried, with a Retry button on a filing error (F13). F11's live deploy waits on
-homelab's `c4i` Docker stage (homelab Phase 3); F14, F15 and F16 are runnable now. Phase 5
-(self-service registration: F18, then F19) is queued after Phase 4.
+Phases 1 through 3 are complete on `main`; in Phase 4, each report is filed at most once (F12),
+failures are retried, with a Retry button on a filing error (F13), and `/help` explains how to
+report (F14). F11's live deploy waits on homelab's `c4i` Docker stage (homelab Phase 3); F15 is in
+review and F16 is runnable now. Phase 5 (self-service registration: F18, then F19) is queued after
+Phase 4.
 
 <!-- Two or three sentences at most: what is runnable today, what is gated and on what.
 Shipped work is git's record (`gh pr list --state merged`), not this file's. -->
@@ -77,7 +78,6 @@ on each route's intake channel, plus F5's GitHub App (README § Discord setup an
 **Next F-ID:** `F20`
 
 - [ ] **F11** (added 2026-10-28): Phase 4: deploy on `c4i` (the Pi 4) as a container with automatic restart, a memory limit, a health check and readable logs, deployed by one documented command over `ssh c4i`; folds in the deferred `--clear-commands` follow-up.
-- [ ] **F14** (added 2026-10-28): Phase 4 quality of life: a help command.
 - [ ] **F15** (added 2026-10-28): Phase 4 quality of life: duplicate-issue hints.
 - [ ] **F16** (added 2026-10-28): Phase 4 quality of life: more issue types, declared in the route file rather than in code.
 - [ ] **F18** (added 2026-11-17): Add a `/register` command to the Discord bot that pulls up a modal and prompts the user for a github repo link. We will need to reconfigure the way an app ID is stored and recalled (currently in `.env`). If the repo is already linked, relay that to the user. If not, register it and check if the GitHub App is installed for that repo. If not, prompt the user to navigate GitHub to install it.
@@ -90,11 +90,10 @@ on each route's intake channel, plus F5's GitHub App (README § Discord setup an
 | Order | Feature | Effort | Depends on | Phase |
 |---|---|---|---|---|
 | ★ 1 | **F11** — Deploy on `c4i` **[FOCUS]** | M | homelab#P3 (c4i Docker stage) | 4 |
-| 2 | **F14** — Help command | S | couples: F16 | 4 |
-| 3 | **F15** — Duplicate-issue hints in the preview | M | soft: F13; couples: F17 | 4 |
-| 4 | **F16** — Issue types from the route file | L | soft: F6, F17; couples: F4, F8 | 4 |
-| 5 | **F18** — Repo registry and `/register` | XL | couples: F11, F16 | 5 |
-| 6 | **F19** — Any-channel intake with a repo dropdown | L | F18; couples: F14, F16 | 5 |
+| 2 | **F15** — Duplicate-issue hints in the preview | M | soft: F13; couples: F17 | 4 |
+| 3 | **F16** — Issue types from the route file | L | soft: F6, F17; couples: F4, F8, F14 | 4 |
+| 4 | **F18** — Repo registry and `/register` | XL | couples: F11, F16 | 5 |
+| 5 | **F19** — Any-channel intake with a repo dropdown | L | F18; couples: F14, F16 | 5 |
 
 <!-- *Depends on* holds dependency edges in the grammar of
 /home/rmila/Code/_STRONGHOLD/plans/roadmap.md §3.1 *Dependency edges and `NEXT.md`*, which is
@@ -118,8 +117,10 @@ gate), unsplit like `cond:`; any other text not in the grammar is reported, neve
 superseded row (Feature cell struck through with `~~`, *Depends on* starting `**superseded`)
 holds its supersession note, not edges; readers skip it. -->
 
-**Effort tally (remaining).** 16 pts (S=1 / M=2 / L=3 / XL=5): Phase 4 8 (F11, F14–F16),
+**Effort tally (remaining).** 15 pts (S=1 / M=2 / L=3 / XL=5): Phase 4 7 (F11, F15, F16),
 Phase 5 8 (F18, F19).
+
+**Shipped (Phase 4):** 1 pts since 2026-12-27, last F14.
 
 ---
 
@@ -131,15 +132,14 @@ Phase 5 8 (F18, F19).
 | Feature | Status | Branch | PR |
 |---|---|---|---|
 | **F11 — Deploy on `c4i`** ★FOCUS | pending | `feature/deploy-c4i` | — |
-| **F14 — Help command** | pending | `feature/help-command` | — |
-| **F15 — Duplicate-issue hints** | pending | `feature/duplicate-hints` | — |
+| **F15 — Duplicate-issue hints** | in-review | `feature/duplicate-hints` | [#34](https://github.com/4IRL/discord-github-issue-bot/pull/34) |
 | **F16 — Issue types from the route file** | pending | `feature/route-issue-types` | — |
 | **F18 — Repo registry and `/register`** | pending | `feature/repo-registry` | — |
 | **F19 — Any-channel intake with a repo dropdown** | pending | `feature/any-channel-intake` | — |
 
 ---
 
-## Baseline: the codebase as it exists today (`main` at PR #31, `49fc86a`)
+## Baseline: the codebase as it exists today (`main` at PR #33, `89de007`)
 
 > The Assumed starting state for every remaining feature unless its section says
 > otherwise. Describe what *is*, never what changed.
@@ -267,8 +267,9 @@ and a private `INTAKE_ERROR_REPLY`. Every reply failure is caught and logged.
 
 `issue_bot/bot.py`: `IssueBot(discord.Client)` with the guilds intent only (no message
 intents, no `on_message`). `IssueBot(config, on_candidate=open_issue_thread,
-filing_check=None, project_check=None, track_lookup=None)` registers the two commands (with `config.routes` and `config.unrouted`) on `IntakeTree` (a `CommandTree` whose `on_error`
-logs type, command, interaction id, status and code) with `guild=` always set. `setup_hook`
+filing_check=None, project_check=None, track_lookup=None)` registers the two report commands and
+`/help` (each with `config.routes` and `config.unrouted`) on `IntakeTree` (a `CommandTree` whose
+`on_error` logs type, command, interaction id, status and code) with `guild=` always set. `setup_hook`
 runs once per process. It syncs the commands to the configured guild (`synced N commands to
 guild …`; a failure is logged and the bot keeps running), then runs the startup GitHub check for
 each route in file order, one after another (`github access ok for repo_id=…` or
@@ -283,6 +284,15 @@ every route's channel once per process (Gateway reconnects refire it) with
 `channel_problems(channel, route, guild_id)`: a missing channel logs at ERROR, a guild, name or
 category mismatch at WARNING (`channel <id> name is …, expected …`); neither stops the bot.
 `on_error` logs the exception type and event name only.
+
+`issue_bot/help.py`: `help_command(commands, routes, unrouted)` builds `/help` from the report
+`Command` objects `IssueBot` registers; it replies with one private plain message (`help_text`, no
+embed, `NO_MENTIONS`) and never calls GitHub. In a routed channel the text opens with `HELP_HERE`,
+plus the `HELP_TRACK` line when the route's project has a `track_field`. Elsewhere it names the
+intake channels the asker can view (`_elsewhere`, at most `HELP_CHANNEL_LIMIT` 10; `HELP_NO_CHANNEL`
+when there are none), or with `UnroutedCommands.IGNORE` sends nothing (logged `ignored help outside
+this instance's routes interaction_id=… channel_id=…`). Command names and descriptions, the bands
+and the preview's minutes are read from the code that defines them.
 
 Thread helpers live in `issue_bot/threads.py`: `thread_name` (title cut to 100 characters with
 `…`) and `open_thread(message, name)`. `open_thread` reuses `message.thread`, else calls
@@ -388,10 +398,11 @@ doubling, returns the sent message (or `None`), and logs a final failure as `cou
 `filing_check=github.check_access`, `project_check=github.project_fields` and
 `track_lookup=github.track_options`, and runs at INFO with `log_handler=None` (discord loggers never at DEBUG).
 
-**Tests & CI.** `.venv/bin/pytest` from the repo root (`pyproject.toml`): 573 tests across
-`tests/test_{handler,config,bot,intake,threads,github,issues,complexity,smoke}.py`
-(`test_complexity.py` also pins `docs/COMPLEXITY.md`'s thresholds and starting bands), with Discord
-interactions and the GitHub transport fully mocked (`make_interaction`, `make_candidate`,
+**Tests & CI.** `.venv/bin/pytest` from the repo root (`pyproject.toml`): 590 tests across
+`tests/test_{handler,config,bot,intake,threads,github,issues,complexity,smoke,help}.py`
+(`test_complexity.py` also pins `docs/COMPLEXITY.md`'s thresholds and starting bands, and
+`test_help.py` checks the controls `/help` names against the real `PreviewView` and `RetryView`),
+with Discord interactions and the GitHub transport fully mocked (`make_interaction`, `make_candidate`,
 `make_message` fixtures, plus `routes_file`, `route`, `two_route_config` and `write_routes` with
 `ONE_ROUTE_TOML`/`TWO_ROUTE_TOML`, both with question sets and no project, and the `PROJECT`
 constant with `project_route`/`project_config` fixtures, in `tests/conftest.py`; `fake_github`
@@ -512,7 +523,7 @@ Parallel features: `/worktree <F-ID>...`.
 
 ## F8 — Multi-target routes and multi-instance deployment · merged (#17)
 
-*Kept because F16 adds route keys, F11 and F14 must keep commands route-agnostic, and F19
+*Kept because F16 adds route keys, F11 must keep commands route-agnostic, and F19
 retires its channel-keyed lookup and shared-token multi-instance mode.*
 - A route is a `TargetConfig` whose first field is `name`, its `[routes.<name>]` table name.
   Per-route settings are keys under `[routes.<name>]`, added by extending `ROUTE_KEYS` and
@@ -601,6 +612,24 @@ per-installation token minting runs through `_request`.*
   in-memory `RetryView` through `_post_outcome` (the one outcome send path, which now retries
   escaped Discord failures, takes `view=` and returns the sent message). Re-filings pass
   `refiling=True` and fail closed on a lookup error.
+
+## F14 — Help command · merged (#33)
+
+*Kept because F16 changes the command list `/help` prints, and F19 retires the channel routing its
+opening line describes.*
+- `/help` lists whatever report commands `IssueBot` passes to `help_command`, by their own name and
+  description; it has no list of its own. F16 must refuse a type named `help`, keep the reply under
+  Discord's 2000 characters with its largest allowed type set (extend
+  `test_help_fits_discord_limits`; about 600 are free with 10 channels named) and, if types become
+  per-route, pass the route's own list.
+- Its payload is the same for every route file (F8's contract), and it follows
+  `UNROUTED_COMMANDS`: silent with `ignore`, since another container may own the channel.
+- Outside the routes it names only intake channels the asker can see and never hints at others.
+  Once every channel takes reports (F19), the `HELP_HERE` / `HELP_ELSEWHERE` / `HELP_NO_CHANNEL`
+  lines and the `routes` and `unrouted` arguments go.
+- A change to a preview or Retry button or field name must keep the help text true;
+  `tests/test_help.py` fails when the preview and Retry buttons and the ones it names differ, but it
+  can't see a new field that isn't a button.
 
 ## Deferred follow-ups (confirmed, unscheduled, no F-ID yet)
 
@@ -761,6 +790,14 @@ per-installation token minting runs through `_request`.*
   summary post still aborts filing before any retry (F13 pass2-DD-4); worst-case retries can outlive
   the File press's 15-minute followup token (only `SUBMITTED_REPLY` is lost, F13 pass1-DD-4); during
   an outage the startup checks retry before giving up. No live Retry smoke check yet.
+- **F14 live check.** `/help` has had no live run recorded: it is `docs/SMOKE-TEST.md` §2 step 8
+  (the channel link, and a second account that can't see the intake channel), plus reading the reply
+  on a phone (PR #33).
+- **F14 accepted limits.** `/help` doesn't link `docs/COMPLEXITY.md`, which its intake asked for: the link
+  would show the bot's own repo to every member and may not open for them, so one line explains the
+  bands (plan DD-4). Only its command names, control names, bands and time limit are checked against
+  the code; its other sentences can go out of date. An older image that shares the token and starts
+  last removes `/help` until a newer one restarts.
 - **Drop the pre-rename `allowWrite` path.** `.claude/settings.json` still lists
   `/home/rmila/Code/c4i-issue-bot`; removing it is an optional owner edit in its own small
   PR (agents can't write that file).
@@ -812,36 +849,6 @@ with `buildx`. (c) The live deploy is a live side effect: it needs the owner's g
 
 ---
 
-## F14 — Help command · Phase 4 · Effort S · (added 2026-10-28)
-
-**Goal.** A member runs a help command and gets a private explanation of how to report: the
-route's intake channel, the issue types, the preview and a link to `docs/COMPLEXITY.md`.
-Feature-list line F14.
-
-**Rank rationale.** Small quality-of-life addition; independent of the other Phase 4 work.
-
-**Dependencies.** couples: F16. If F16 lands first, help lists the route's configured types.
-
-**Sizing.** unscored (intake estimate S); split check pending.
-
-**Assumed starting state** = **Baseline**.
-
-**Expected end state** (repo-checkable):
-- One more guild command (name decided at planning) that replies privately, route-aware, and
-  honors `UNROUTED_COMMANDS` like `/bug` and `/feature` (F8's kept contract). Its payload stays
-  route-agnostic.
-- All suites green; Standing invariants untouched.
-
-**Test-suite deltas.** Routed, unrouted-refuse and unrouted-ignore replies.
-
-**Open risks / decisions.** (a) Command name (`/help` may clash with other bots). (b) Whether
-help answers outside intake channels, since in shared-token mode only one container should reply.
-
-**Session.** `/run-feature F14` on branch `feature/help-command`; plan at
-`plans/feature/help-command/help-command.md`.
-
----
-
 ## F15 — Duplicate-issue hints in the preview · Phase 4 · Effort M · (added 2026-10-28)
 
 **Goal.** The private preview lists a few existing issues in the route's repo whose titles look
@@ -882,9 +889,10 @@ file, so adding a type is a config change, not code. Feature-list line F16.
 **Rank rationale.** Largest Phase 4 item; last because it reshapes `IssueType`, which every
 other feature touches.
 
-**Dependencies.** soft: F6, F17; couples: F4, F8. F6 and F17 add route keys first, so the
+**Dependencies.** soft: F6, F17; couples: F4, F8, F14. F6 and F17 add route keys first, so the
 schema changes once more, not three times concurrently. F4's `STARTING_BAND` is per type, and
-F8's commands must stay route-agnostic.
+F8's commands must stay route-agnostic. F14's `/help` prints the types F16 declares (F14's kept
+contract).
 
 **Sizing.** unscored (intake estimate L); split check pending.
 
@@ -979,8 +987,9 @@ Feature-list line F19.
 
 **Rank rationale.** Completes Phase 5; needs F18's registry for the dropdown's options.
 
-**Dependencies.** F18; couples: F14, F16. F14's help and F16's type set are simpler once one
-instance serves every channel (both currently plan around shared-token mode).
+**Dependencies.** F18; couples: F14, F16. F14's `/help` (PR #33) says which channels take
+reports and stays silent in shared-token mode, and F16's type set plans around that mode; F19 drops
+both constraints.
 
 **Sizing.** unscored (intake estimate L); split check pending.
 
@@ -998,6 +1007,7 @@ instance serves every channel (both currently plan around shared-token mode).
 - The summary message and thread open in the invoking channel; README lists the channel
   permissions the bot needs guild-wide.
 - With no registered repo, the command replies privately pointing at `/register`.
+- `/help` answers the same way in every channel (F14's kept contract).
 - ROADMAP capabilities 1 and 6 are reworded for any-channel intake at the F19 session.
 - All suites green; Standing invariants untouched.
 
@@ -1023,21 +1033,22 @@ Phase 2:    done       (F3 questions + preview #19)
 Phase 3:    done       (F4 rating #21; F6 roadmap #24; F17 Track #26)
 Phase 4:    filing track:   (F12 dedup #28; F13 retry #31) ┄► F15
             deploy track:   homelab#P3 (c4i Docker stage) ──► ★ F11
-            QoL track:      F14 ⇄ F16   (couples; F16 soft after F6, F17)
+            QoL track:      (F14 help #33) ⇄ F16   (F16 soft after F6, F17)
 Phase 5:    registry track: F18 ──► F19   (F18 ⇄ F11, F16; F19 ⇄ F14, F16)
 ```
 
-- **Hard chains:** F18 → F19; homelab#P3 → F11 (external). F1–F10, F12, F13 and F17 have
-  shipped; refs to them stay valid, so F14, F15 and F16 have no unmet hard prerequisite.
+- **Hard chains:** F18 → F19; homelab#P3 → F11 (external). F1–F10, F12–F14 and F17 have
+  shipped; refs to them stay valid, so F15 and F16 have no unmet hard prerequisite.
 - **Soft preferences:** F6 and F17 (both shipped) before F16, so the type schema covers the
   route keys once. F13 (shipped) before F15, so the search call is rate-limited.
 - **Couplings to honor:** F16 puts per-route settings under `[routes.<name>]` beside F6's
   `project` table (F8's and F6's kept contracts). F17 ↔ F15: F15 adds to the private preview
-  beside F17's Track row (F17's kept contract). F14 ↔ F16: help lists the types F16 makes configurable. F11, F14 and F16 keep the
-  synced command set route-agnostic. F18 ↔ F11: the deploy mounts a writable registry volume.
-  F18 ↔ F16: both reshape the route file; whichever lands second rebases its schema. F19 ↔ F14,
-  F16: F19 retires shared-token mode, which F14's open decision (b) and F16's open decision (a)
-  plan around; whichever runs after F19 drops that constraint.
+  beside F17's Track row (F17's kept contract). F14 ↔ F16: `/help` lists the types F16 makes
+  configurable (F14's kept contract). F11 and F16 keep the synced command set
+  route-agnostic. F18 ↔ F11: the deploy mounts a writable registry volume.
+  F18 ↔ F16: both reshape the route file; whichever lands second rebases its schema. F19 ↔ F14:
+  F19 rewrites `/help`'s channel lines. F19 ↔ F16: F19 retires shared-token mode, which F16's open
+  decision (a) plans around; whichever runs second drops that constraint.
 
 ---
 
