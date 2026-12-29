@@ -429,7 +429,7 @@ constant with `project_route`/`project_config` fixtures, in `tests/conftest.py`;
 has `find_issue` (returning `None`), `create_issue`, `ensure_label`, `add_to_project` and `set_track`). Button tests
 call a view's button `.callback(...)` directly; select tests set `Select._values` (discord.py
 2.7.1) before awaiting its callback; `make_interaction` carries `data={}`,
-`response.edit_message` and `edit_original_response`. No CI workflow.
+`permissions` with Read Message History, `response.edit_message` and `edit_original_response`. No CI workflow.
 
 **Deployment.** `Dockerfile` (`python:3.12.11-slim`, non-root uid 10001, `STOPSIGNAL SIGINT`,
 `python -m issue_bot`), built and run as image `discord-github-issue-bot` (README). The env comes from `.env` (gitignored; `example.env` is the template).
@@ -615,7 +615,8 @@ Track options up for the repo picked in the modal.*
 - A failed lookup is a WARNING and filing proceeds on a first attempt (DD-3); a re-filing fails
   closed (F13 DD-4). The lookup trusts the author line alone (F12 pass2-DD-1, kept by F13 DD-5) and
   sees only the 100 newest issues and PRs.
-- Any new GitHub read is `_request(..., method="GET")` under its own stage; `GitHubError` stays
+- Any new GitHub read goes through `_request` (REST with `method="GET"`) or `_graphql` under its
+  own stage; `GitHubError` stays
   the only failure surface.
 
 ## F13 — Retry and rate limits · merged (#31)
@@ -660,7 +661,8 @@ opening line describes.*
 - Show and match only the title as filed (`OwnIssue.filed_title`): matching a renamed title would
   let a member guess its new words.
 - `PreviewView.earlier_reports` belongs to the repo read at the fresh submit; an Edit that changes
-  the repo (F19) must read again or show no hints.
+  the repo (F19) must read again or show no hints. An Edit submit isn't deferred today, so a read
+  there must fit Discord's 3 s with the other submit-time lookups, or defer first.
 - Hints find reports by the author line `render_body` writes, so changing that line's format loses
   every earlier report.
 
