@@ -434,11 +434,11 @@ def load_routes(
     Each route table holds ``channel_id``, ``channel_name``, ``category``, ``repo``
     (``owner/name``, owned by ``org``), ``repo_id``, a ``labels`` table
     and ``questions`` arrays, both keyed by every type name, each array of 1-4
-    ``label``/``style``/``required`` tables. Every key is required except the optional ``project`` table, whose four keys ``number``,
-    ``status_field``, ``status`` and ``effort_field`` are then all required;
-    its ``track_field`` (the Track single-select's name) and its
-    ``track_default`` table (a type name → a Track option name, allowed
-    only with ``track_field``) are optional.
+    ``label``/``style``/``required`` tables. Every key is required except the optional
+    ``project`` table, whose four keys ``number``, ``status_field``, ``status`` and
+    ``effort_field`` are then all required; its ``track_field`` (the Track single-select's
+    name) and its ``track_default`` table (a type name → a Track option name, allowed only with
+    ``track_field``) are optional.
     Returns the types and a read-only mapping of routes keyed by channel id, both in file
     order. Errors name the key, never the value or file text.
     """
