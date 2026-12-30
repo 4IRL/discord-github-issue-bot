@@ -5,7 +5,7 @@
 
 # The issue types, for every route: each [types.<name>] table is one slash command, /<name>.
 #   name          - 1 to 32 lowercase letters, digits or -; not "help"; at most 7 types
-#   description   - what Discord and /help show beside the command, 1 to 60 characters
+#   description   - what Discord and /help show beside the command, 1 to 60 characters, no Markdown
 #   starting_band - S, M, L or XL: where the complexity rating starts (docs/COMPLEXITY.md)
 # These tables are the whole set; with none, the bot has exactly the two below. To add a type,
 # add its table here, then its label and its questions to every route.

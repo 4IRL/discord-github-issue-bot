@@ -163,7 +163,7 @@ Then give **every** route a `labels.question` and one to four `[[routes.<name>.q
 
 - The tables are the whole set, not an addition: leave out `[types.bug]` and `/bug` goes. A type can't be declared for one route only, because Discord shows a server one list of commands. Commands and `/help` list the types in file order.
 - `<name>` is the command: 1 to 32 lowercase letters, digits or `-`, starting with a letter or digit. `help` is taken by the bot. The form's title and the public summary say "New \<name\>".
-- `description` is what Discord and `/help` show beside the command: one line, 1 to 60 characters. Everyone in the server can read it.
+- `description` is what Discord and `/help` show beside the command: one line of plain text, 1 to 60 characters, without `` ` ``, `*`, `_`, `~` or `|`. Everyone in the server can read it.
 - `starting_band` is `S`, `M`, `L` or `XL`: where the [complexity rating](docs/COMPLEXITY.md) starts.
 - At most 7 types. This and the 60 characters are tighter than Discord's own limits, so that `/help` always fits in one message.
 

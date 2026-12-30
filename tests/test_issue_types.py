@@ -9,7 +9,7 @@ import discord
 import pytest
 
 from issue_bot import __main__ as entry
-from issue_bot.bot import IssueBot, filing_hook
+from issue_bot.bot import IssueBot, RetryView, filing_hook
 from issue_bot.complexity import Complexity
 from issue_bot.config import Config
 from issue_bot.github import FiledIssue
@@ -132,16 +132,21 @@ async def test_controls_from_before_a_restart_do_nothing_when_the_types_changed(
     new_bot = IssueBot(config, on_candidate=hook)
     view = await open_preview(new_bot, "bug", make_interaction)
     modal = await open_modal(new_bot, "bug", make_interaction)
+    old_retry = RetryView(hook, three_type_config.types[0])
+    retry = RetryView(hook, config.types[0])
     store = new_bot._connection._view_store
     store.add_view(view, 1)
+    store.add_view(retry, 1)
     store.add_view(modal)
     tasks: list[object] = []
     store.add_task = tasks.append
 
+    # On the old message and on one that holds new buttons, so the button ids are compared too.
     pressed = make_interaction()
-    pressed.message = SimpleNamespace(id=2)
-    for item in old_view.children:
-        store.dispatch_view(BUTTON, item.custom_id, pressed)
+    for message_id in (2, 1):
+        pressed.message = SimpleNamespace(id=message_id)
+        for item in (*old_view.children, *old_retry.children):
+            store.dispatch_view(BUTTON, item.custom_id, pressed)
     store.dispatch_modal(old_modal.custom_id, pressed, [], {})
     assert tasks == []
 

@@ -984,6 +984,9 @@ NAME_RULE = (
     ": a type is a Discord command, so use 1 to 32 lowercase letters, digits or -,"
     " starting with a letter or digit"
 )
+PLAIN_TEXT_ERROR = (
+    "types.bug.description must be plain text: no invisible characters and none of ` * _ ~ |"
+)
 DESCRIPTION_ERROR = (
     f"types.bug.description must be one line of at most {TYPE_DESCRIPTION_LIMIT} characters"
 )
@@ -1010,6 +1013,10 @@ BAND_ERROR = "types.bug.starting_band must be S, M, L or XL"
         (BUG_TYPE.replace('"Report a bug"', "1"), "types.bug.description must be a string"),
         (BUG_TYPE.replace("Report a bug", "x" * (TYPE_DESCRIPTION_LIMIT + 1)), DESCRIPTION_ERROR),
         (BUG_TYPE.replace("Report a bug", "a\\nb"), DESCRIPTION_ERROR),
+        *(
+            (BUG_TYPE.replace("Report a bug", text), PLAIN_TEXT_ERROR)
+            for text in ("```Report", "**Report", "a_b", "~~a", "||a", "\\u200b", "a\\u0000b")
+        ),
         ('[types.bug]\ndescription = "Report"', "types.bug.starting_band is required"),
         (BUG_TYPE.replace('"S"', '"s"'), BAND_ERROR),
         (BUG_TYPE.replace('"S"', "1"), BAND_ERROR),

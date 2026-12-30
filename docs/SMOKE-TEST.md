@@ -6,7 +6,7 @@ The run happens against a **private scratch repo** and a **test channel**, never
 
 ## What it writes
 
-- **Startup:** the bot registers `/bug`, `/feature` and `/help` in the guild `DISCORD_GUILD_ID` names. It overwrites them on every start, and they stay after teardown (see section 5).
+- **Startup:** the bot registers `/bug`, `/feature` (or the types the route file declares) and `/help` in the guild `DISCORD_GUILD_ID` names. It overwrites them on every start, and they stay after teardown (see section 5).
 - **Probe:** one installation token on GitHub, which expires within an hour. Nothing else. With a Project route (a route with a `project` table) the token also carries `organization_projects: write`.
 - **Success checks:** three issues in the scratch repo (four with the optional `@someone` check), and one summary message plus one public thread with one link post in it per report filed with **File** in the test channel; an expired or edited preview, and an Edit refused after filing, write nothing. The first filing with each band also creates that `complexity:<band>` label in the scratch repo. Each report filed on a Project route also writes one item in the test Project, with Status `Todo` and Effort set to the filed band.
 - **Failure check:** one private reply to you. It posts nothing in the test channel and writes nothing to GitHub.

@@ -251,6 +251,11 @@ def _issue_types(document: Mapping[str, object]) -> tuple[IssueType, ...]:
                 f"{where}.description must be one line of at most"
                 f" {TYPE_DESCRIPTION_LIMIT} characters"
             )
+        # /help prints it as it is, so an unclosed ``` or ** would change the text after it.
+        if not description.isprintable() or set(description) & set("`*_~|"):
+            raise ConfigError(
+                f"{where}.description must be plain text: no invisible characters and none of ` * _ ~ |"
+            )
         band = _route_value(table, where, "starting_band")
         if not isinstance(band, str) or band not in {member.value for member in Complexity}:
             raise ConfigError(f"{where}.starting_band must be S, M, L or XL")
