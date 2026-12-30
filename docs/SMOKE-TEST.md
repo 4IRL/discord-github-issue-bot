@@ -113,7 +113,7 @@ status = "Todo"
 effort_field = "Effort"
 ```
 
-The `questions` tables are required: without them the bot exits at startup with code 2. The `[routes.smoke.project]` table makes the scratch route a Project route, pointed at the test Project; the roadmap checks in section 2 need it. It sets no `track_field` (and the test Project has no Track field), so the smoke run does not exercise the preview's Track dropdown or the Track write.
+This file declares no [`types` tables](../README.md#issue-types), so the bot has `/bug` and `/feature`; each type you declare adds one command to the counts below. The `questions` tables are required: without them the bot exits at startup with code 2. The `[routes.smoke.project]` table makes the scratch route a Project route, pointed at the test Project; the roadmap checks in section 2 need it. It sets no `track_field` (and the test Project has no Track field), so the smoke run does not exercise the preview's Track dropdown or the Track write.
 
 The bot syncs `/bug`, `/feature` and `/help` to the `DISCORD_GUILD_ID` guild, so leaving example.env's value would register them in the live server. Set it to the test guild's ID.
 

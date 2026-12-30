@@ -1,4 +1,4 @@
-"""Slash-command intake: ``/bug`` and ``/feature`` open a modal; a submit shows a private preview.
+"""Slash-command intake: each issue type's command opens a modal; a submit shows a private preview.
 
 The preview shows the rated band in a **Complexity** field, and its S/M/L/XL buttons override
 it in place (the field and buttons carry no member text, and a band press logs nothing). On a
@@ -576,7 +576,7 @@ class IntakeModal(discord.ui.Modal):
         (options, track), (earlier_reports, hints) = await asyncio.gather(
             self._track_choices(interaction), self._duplicate_hints(interaction, title)
         )
-        suggested = rate(self.issue_type, answers)
+        suggested = rate(self.issue_type.starting_band, answers)
         if self.preview is not None and self.preview.draft.overridden:
             # An override sticks across Edit; an unpressed draft is re-rated.
             complexity, overridden = self.preview.draft.complexity, True
@@ -824,7 +824,7 @@ def intake_command(
         )
 
     return app_commands.Command(
-        name=str(issue_type),
-        description=f"Report a {issue_type} as a GitHub issue",
+        name=issue_type.name,
+        description=issue_type.description,
         callback=report,
     )

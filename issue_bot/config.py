@@ -4,14 +4,15 @@ Instance-wide settings and secrets come from the environment, and the routes
 come from the TOML file at ``ROUTES_PATH``. Every key is required and nothing
 has a default in code, except a route's optional ``project`` table, whose four
 keys are then all required and whose ``track_field`` and ``track_default`` are
-optional.
+optional. The issue types come from the same file's ``[types.<name>]`` tables;
+a file with none has ``bug`` and ``feature``.
 """
 
 from __future__ import annotations
 
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -21,7 +22,8 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
-from issue_bot.issue_type import IssueType
+from issue_bot.complexity import Complexity
+from issue_bot.issue_type import DEFAULT_TYPES, IssueType
 
 REPO_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 ASCII_INTEGER_PATTERN = re.compile(r"-?[0-9]+")
@@ -44,6 +46,15 @@ PROJECT_KEYS = frozenset(
 )
 MAX_QUESTIONS = 4  # Title plus four questions fills Discord's five-field modal.
 QUESTION_LABEL_LIMIT = 45  # Discord's maximum label length.
+TYPE_KEYS = frozenset({"description", "starting_band"})
+# A type's name is its slash command: Discord allows 32 characters and no capitals. "New <name>"
+# is also the form's title, which stays under Discord's 45.
+TYPE_NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+RESERVED_TYPE_NAMES = frozenset({"help"})  # The bot's own command.
+# Tighter than Discord's 100 commands and 100 characters: together with the name limit they keep
+# /help, which lists every type, inside one 2000-character message (tests/test_help.py).
+MAX_TYPES = 7
+TYPE_DESCRIPTION_LIMIT = 60
 
 
 class ConfigError(Exception):
@@ -135,7 +146,7 @@ class ProjectConfig:
 
     ``track_field`` optionally names the Project's Track single-select (None: no Track row in
     the preview), and ``track_defaults`` pairs an issue type with the Track option name to
-    pre-select, in ``IssueType`` order.
+    pre-select, in the route file's type order.
     """
 
     number: int
@@ -163,13 +174,17 @@ class TargetConfig:
     project: ProjectConfig | None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.labels, Mapping) or set(self.labels) != set(IssueType):
+        if (
+            not isinstance(self.labels, Mapping)
+            or not self.labels
+            or not all(isinstance(issue_type, IssueType) for issue_type in self.labels)
+        ):
             raise ConfigError("labels must have one entry per IssueType")
         # Copy before wrapping, so a caller's dict can't change the labels later.
         object.__setattr__(self, "labels", MappingProxyType(dict(self.labels)))
         if (
             not isinstance(self.questions, Mapping)
-            or set(self.questions) != set(IssueType)
+            or set(self.questions) != set(self.labels)
             or not all(
                 isinstance(questions, tuple)
                 and 1 <= len(questions) <= MAX_QUESTIONS
@@ -206,19 +221,67 @@ def _route_str(route: Mapping[str, object], where: str, key: str) -> str:
     return value
 
 
-def _route_labels(route: Mapping[str, object], where: str) -> dict[IssueType, str]:
+def _issue_types(document: Mapping[str, object]) -> tuple[IssueType, ...]:
+    """Return the file's issue types in file order: ``DEFAULT_TYPES`` with no ``types`` table."""
+    if "types" not in document:
+        return DEFAULT_TYPES
+    tables = document["types"]
+    if not isinstance(tables, dict) or not tables:
+        raise ConfigError("types must hold at least one [types.<name>] table")
+    if len(tables) > MAX_TYPES:
+        raise ConfigError(f"types must hold at most {MAX_TYPES} [types.<name>] tables")
+    issue_types: list[IssueType] = []
+    for name, table in tables.items():
+        if not TYPE_NAME_PATTERN.fullmatch(name):
+            raise ConfigError(
+                f"types has a bad name {name!r}: a type is a Discord command, so use 1 to 32"
+                " lowercase letters, digits or -, starting with a letter or digit"
+            )
+        where = f"types.{name}"
+        if name in RESERVED_TYPE_NAMES:
+            raise ConfigError(f"{where} can't be used: /{name} is the bot's own command")
+        if not isinstance(table, dict):
+            raise ConfigError(f"{where} must be a table")
+        unknown_keys = sorted(set(table) - TYPE_KEYS)
+        if unknown_keys:
+            raise ConfigError(f"{where} has unknown key {unknown_keys[0]!r}")
+        description = _route_str(table, where, "description")
+        if len(description) > TYPE_DESCRIPTION_LIMIT or len(description.splitlines()) > 1:
+            raise ConfigError(
+                f"{where}.description must be one line of at most"
+                f" {TYPE_DESCRIPTION_LIMIT} characters"
+            )
+        band = _route_value(table, where, "starting_band")
+        if not isinstance(band, str) or band not in {member.value for member in Complexity}:
+            raise ConfigError(f"{where}.starting_band must be S, M, L or XL")
+        issue_types.append(IssueType(name, description, Complexity(band)))
+    return tuple(issue_types)
+
+
+def _type_names(types: Sequence[IssueType], word: str) -> str:
+    """Join the type names for an error message: ``a``, ``a and b``, ``a, b and c``."""
+    *others, last = [issue_type.name for issue_type in types]
+    return f"{', '.join(others)} {word} {last}" if others else last
+
+
+def _undeclared(names: Collection[str], types: Sequence[IssueType]) -> str:
+    """Return the end of an error message for a key that is no issue type, or nothing."""
+    unknown = sorted(set(names) - {issue_type.name for issue_type in types})
+    return f" ({unknown[0]!r} has no table under [types])" if unknown else ""
+
+
+def _route_labels(
+    route: Mapping[str, object], where: str, types: Sequence[IssueType]
+) -> dict[IssueType, str]:
     labels = _route_value(route, where, "labels")
-    error_message = f"{where}.labels must map bug and feature to label names"
-    if not isinstance(labels, dict) or set(labels) != {
-        issue_type.value for issue_type in IssueType
-    }:
+    error_message = f"{where}.labels must map {_type_names(types, 'and')} to label names"
+    if not isinstance(labels, dict):
         raise ConfigError(error_message)
-    stripped_labels: dict[IssueType, str] = {}
-    for type_name, label in labels.items():
-        if not isinstance(label, str) or not label.strip():
-            raise ConfigError(error_message)
-        stripped_labels[IssueType(type_name)] = label.strip()
-    return stripped_labels
+    if set(labels) != {issue_type.name for issue_type in types}:
+        raise ConfigError(error_message + _undeclared(labels, types))
+    if not all(isinstance(label, str) and label.strip() for label in labels.values()):
+        raise ConfigError(error_message)
+    return {issue_type: labels[issue_type.name].strip() for issue_type in types}
 
 
 def _question(table: object, where_q: str) -> Question:
@@ -240,18 +303,20 @@ def _question(table: object, where_q: str) -> Question:
 
 
 def _route_questions(
-    route: Mapping[str, object], where: str
+    route: Mapping[str, object], where: str, types: Sequence[IssueType]
 ) -> dict[IssueType, tuple[Question, ...]]:
     questions = _route_value(route, where, "questions")
-    if (
-        not isinstance(questions, dict)
-        or set(questions) != {issue_type.value for issue_type in IssueType}
-        or not all(isinstance(tables, list) for tables in questions.values())
-    ):
-        raise ConfigError(f"{where}.questions must map bug and feature to question lists")
+    error_message = f"{where}.questions must map {_type_names(types, 'and')} to question lists"
+    if not isinstance(questions, dict):
+        raise ConfigError(error_message)
+    if set(questions) != {issue_type.name for issue_type in types}:
+        raise ConfigError(error_message + _undeclared(questions, types))
+    if not all(isinstance(tables, list) for tables in questions.values()):
+        raise ConfigError(error_message)
     route_questions: dict[IssueType, tuple[Question, ...]] = {}
-    for type_name, tables in questions.items():
-        where_type = f"{where}.questions.{type_name}"
+    for issue_type in types:
+        tables = questions[issue_type.name]
+        where_type = f"{where}.questions.{issue_type}"
         if not 1 <= len(tables) <= MAX_QUESTIONS:
             raise ConfigError(f"{where_type} must have 1 to {MAX_QUESTIONS} questions")
         type_questions = tuple(
@@ -261,33 +326,42 @@ def _route_questions(
         labels = [question.label for question in type_questions]
         if len(set(labels)) != len(labels):
             raise ConfigError(f"{where_type} labels must be unique")
-        route_questions[IssueType(type_name)] = type_questions
+        route_questions[issue_type] = type_questions
     return route_questions
 
 
 def _route_track_defaults(
-    table: Mapping[str, object], where_p: str, track_field: str | None
+    table: Mapping[str, object],
+    where_p: str,
+    track_field: str | None,
+    types: Sequence[IssueType],
 ) -> tuple[tuple[IssueType, str], ...]:
     if "track_default" not in table:
         return ()
     if track_field is None:
         raise ConfigError(f"{where_p}.track_default needs track_field")
     defaults = table["track_default"]
-    error_message = f"{where_p}.track_default must map bug or feature to Track option names"
-    type_names = {issue_type.value for issue_type in IssueType}
-    if not isinstance(defaults, dict) or not defaults or not set(defaults) <= type_names:
+    error_message = (
+        f"{where_p}.track_default must map {_type_names(types, 'or')} to Track option names"
+    )
+    if not isinstance(defaults, dict) or not defaults:
         raise ConfigError(error_message)
+    undeclared = _undeclared(defaults, types)
+    if undeclared:
+        raise ConfigError(error_message + undeclared)
     for name in defaults.values():
         if not isinstance(name, str) or not name.strip():
             raise ConfigError(error_message)
     return tuple(
-        (issue_type, defaults[issue_type.value].strip())
-        for issue_type in IssueType
-        if issue_type.value in defaults
+        (issue_type, defaults[issue_type.name].strip())
+        for issue_type in types
+        if issue_type.name in defaults
     )
 
 
-def _route_project(route: Mapping[str, object], where: str) -> ProjectConfig | None:
+def _route_project(
+    route: Mapping[str, object], where: str, types: Sequence[IssueType]
+) -> ProjectConfig | None:
     # The one optional route key: a route may have no Project.
     if "project" not in route:
         return None
@@ -309,11 +383,11 @@ def _route_project(route: Mapping[str, object], where: str) -> ProjectConfig | N
         status=status,
         effort_field=effort_field,
         track_field=track_field,
-        track_defaults=_route_track_defaults(table, where_p, track_field),
+        track_defaults=_route_track_defaults(table, where_p, track_field, types),
     )
 
 
-def _route(name: str, route: object, org: str) -> TargetConfig:
+def _route(name: str, route: object, org: str, types: Sequence[IssueType]) -> TargetConfig:
     where = f"routes.{name}"
     if not isinstance(route, dict):
         raise ConfigError(f"{where} must be a table")
@@ -333,8 +407,8 @@ def _route(name: str, route: object, org: str) -> TargetConfig:
     if owner.casefold() != org.casefold():
         raise ConfigError(f"{where}.repo must be in GITHUB_ORG")
     github_repo_id = _route_int(route, where, "repo_id")
-    labels = _route_labels(route, where)
-    questions = _route_questions(route, where)
+    labels = _route_labels(route, where, types)
+    questions = _route_questions(route, where, types)
     return TargetConfig(
         name=name,
         channel_id=channel_id,
@@ -344,33 +418,39 @@ def _route(name: str, route: object, org: str) -> TargetConfig:
         github_repo_id=github_repo_id,
         labels=labels,
         questions=questions,
-        project=_route_project(route, where),
+        project=_route_project(route, where, types),
     )
 
 
-def load_routes(path: str, org: str) -> Mapping[int, TargetConfig]:
-    """Load the route file: one ``[routes.<name>]`` table per intake channel.
+def load_routes(
+    path: str, org: str
+) -> tuple[tuple[IssueType, ...], Mapping[int, TargetConfig]]:
+    """Load the route file: its issue types and one ``[routes.<name>]`` table per intake channel.
 
-    Each table holds ``channel_id``, ``channel_name``, ``category``, ``repo``
+    Each optional ``[types.<name>]`` table holds ``description`` and ``starting_band``. The
+    tables are the whole set of types, for every route; without any, the types are ``bug`` and
+    ``feature`` (``DEFAULT_TYPES``).
+
+    Each route table holds ``channel_id``, ``channel_name``, ``category``, ``repo``
     (``owner/name``, owned by ``org``), ``repo_id``, a ``labels`` table
-    keyed ``bug``/``feature`` and ``questions`` arrays ``bug``/``feature``,
-    each of 1-4 ``label``/``style``/``required`` tables. Every key is required
-    except the optional ``project`` table, whose four keys ``number``,
+    and ``questions`` arrays, both keyed by every type name, each array of 1-4
+    ``label``/``style``/``required`` tables. Every key is required except the optional ``project`` table, whose four keys ``number``,
     ``status_field``, ``status`` and ``effort_field`` are then all required;
     its ``track_field`` (the Track single-select's name) and its
-    ``track_default`` table (``bug``/``feature`` → a Track option name, allowed
-    only with ``track_field``) are optional. Returns a
-    read-only mapping keyed by channel id, in file order. Errors name the key, never
-    the value or file text.
+    ``track_default`` table (a type name → a Track option name, allowed
+    only with ``track_field``) are optional.
+    Returns the types and a read-only mapping of routes keyed by channel id, both in file
+    order. Errors name the key, never the value or file text.
     """
     try:
         with open(path, "rb") as file:
             document = tomllib.load(file)
     except (OSError, ValueError):
         raise ConfigError("ROUTES_PATH must name a readable TOML route file") from None
-    unknown_keys = sorted(set(document) - {"routes"})
+    unknown_keys = sorted(set(document) - {"routes", "types"})
     if unknown_keys:
         raise ConfigError(f"ROUTES_PATH has unknown key {unknown_keys[0]!r}")
+    types = _issue_types(document)
     route_tables = document.get("routes")
     if not isinstance(route_tables, dict) or not route_tables:
         raise ConfigError("ROUTES_PATH must define at least one [routes.<name>] table")
@@ -379,19 +459,22 @@ def load_routes(path: str, org: str) -> Mapping[int, TargetConfig]:
     for name, route_table in route_tables.items():
         if not ROUTE_NAME_PATTERN.fullmatch(name):
             raise ConfigError("route names must be lowercase letters, digits, - or _")
-        route = _route(name, route_table, org)
+        route = _route(name, route_table, org, types)
         if route.channel_id in seen:
             raise ConfigError(
                 f"routes.{seen[route.channel_id]} and routes.{name} share channel_id"
             )
         seen[route.channel_id] = name
         routes[route.channel_id] = route
-    return MappingProxyType(routes)
+    return types, MappingProxyType(routes)
 
 
 @dataclass(frozen=True)
 class Config:
-    """Instance-wide settings plus the routes, keyed by intake channel id."""
+    """Instance-wide settings, the issue types and the routes, keyed by intake channel id.
+
+    Every route has a label and questions for each of ``types``.
+    """
 
     discord_token: str = field(repr=False)
     guild_id: int
@@ -400,9 +483,12 @@ class Config:
     github_app_id: int
     github_installation_id: int
     github_private_key: RSAPrivateKey = field(repr=False)
+    types: tuple[IssueType, ...]
     routes: Mapping[int, TargetConfig]
 
     def __post_init__(self) -> None:
+        if any(set(route.labels) != set(self.types) for route in self.routes.values()):
+            raise ConfigError("every route must have the same issue types")
         # Copy before wrapping (dict() keeps file order), so the routes stay read-only.
         object.__setattr__(self, "routes", MappingProxyType(dict(self.routes)))
 
@@ -413,13 +499,18 @@ class Config:
         guild_id = _positive_int(env, "DISCORD_GUILD_ID")
         unrouted = _unrouted(env, "UNROUTED_COMMANDS")
         github_org = _owner(env, "GITHUB_ORG")
+        github_app_id = _positive_int(env, "GITHUB_APP_ID")
+        github_installation_id = _positive_int(env, "GITHUB_APP_INSTALLATION_ID")
+        github_private_key = _rsa_private_key(env, "GITHUB_APP_PRIVATE_KEY_PATH")
+        types, routes = load_routes(_required(env, "ROUTES_PATH"), github_org)
         return cls(
             discord_token=discord_token,
             guild_id=guild_id,
             unrouted=unrouted,
             github_org=github_org,
-            github_app_id=_positive_int(env, "GITHUB_APP_ID"),
-            github_installation_id=_positive_int(env, "GITHUB_APP_INSTALLATION_ID"),
-            github_private_key=_rsa_private_key(env, "GITHUB_APP_PRIVATE_KEY_PATH"),
-            routes=load_routes(_required(env, "ROUTES_PATH"), github_org),
+            github_app_id=github_app_id,
+            github_installation_id=github_installation_id,
+            github_private_key=github_private_key,
+            types=types,
+            routes=routes,
         )

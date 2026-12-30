@@ -1,21 +1,21 @@
 # discord-github-issue-bot
 
-A Discord bot that turns `/bug` and `/feature` reports, made through a modal in one of its configured intake channels of a Discord server, into GitHub issues in the 4IRL GitHub org. Each intake channel is a route, and each report is filed in that route's repo. The modal asks the route's own questions for the report's type, and the reporter checks a private preview of the issue before filing it. Each filed report becomes a public summary message, a thread on it and a filed issue whose link is posted in the thread. A route with a `project` table also places each filed issue on its roadmap Project. Its first target (an example) is `#c4i-github-issues` in the 4irl server → `4IRL/chores4irl`.
+A Discord bot that turns `/bug` and `/feature` reports (or [the issue types you declare](#issue-types)), made through a modal in one of its configured intake channels of a Discord server, into GitHub issues in the 4IRL GitHub org. Each intake channel is a route, and each report is filed in that route's repo. The modal asks the route's own questions for the report's type, and the reporter checks a private preview of the issue before filing it. Each filed report becomes a public summary message, a thread on it and a filed issue whose link is posted in the thread. A route with a `project` table also places each filed issue on its roadmap Project. Its first target (an example) is `#c4i-github-issues` in the 4irl server → `4IRL/chores4irl`.
 
 The code itself is target-agnostic: it holds no 4irl values (never as a code default), and their config home is the committed [`example.env`](example.env) and [`example.routes.toml`](example.routes.toml).
 
 ## Status
 
-F2 (thread per report), F3 (per-type questions with a private preview before filing), F4 (S/M/L/XL complexity triage), F5 (issue filing), F6 (roadmap placement), F7 (issue link in the thread), F8 (routes: several intake channels, each filing to its own repo, from the route file), F10 (slash-command intake), F12 (each report filed once), F13 (retries and rate limits), F14 (help command), F15 (duplicate hints in the preview) and F17 (Track dropdown in the preview) exist: the bot registers `/bug`, `/feature` and `/help`, and files each report as described under [Reporting](#reporting). The thread is named from the title, and the issue gets its type's label plus one `complexity:<band>` label. A filed issue is logged by issue type, message id, message URL, thread id and issue URL. On success the bot posts the issue number, complexity band, title and link in the thread (`Filed as GitHub issue #<number> (complexity <band>): <title>` with the link on the next line, no preview card); if filing fails it posts a fixed error reply there with a **Retry** button (see [Retries](#retries)). With no thread, either goes as a reply to the summary message. On a route with a `project` table the link message's third line carries the roadmap note: "Added to the roadmap." or "Couldn't finish adding it to the roadmap; the owner can fix it by hand." On a route whose `project` table has `track_field`, the bot also sets the item's Track from the preview's Track dropdown.
+F2 (thread per report), F3 (per-type questions with a private preview before filing), F4 (S/M/L/XL complexity triage), F5 (issue filing), F6 (roadmap placement), F7 (issue link in the thread), F8 (routes: several intake channels, each filing to its own repo, from the route file), F10 (slash-command intake), F12 (each report filed once), F13 (retries and rate limits), F14 (help command), F15 (duplicate hints in the preview), F16 (issue types from the route file) and F17 (Track dropdown in the preview) exist: the bot registers one command per issue type (`/bug` and `/feature` unless the route file declares [others](#issue-types)) and `/help`, and files each report as described under [Reporting](#reporting). The thread is named from the title, and the issue gets its type's label plus one `complexity:<band>` label. A filed issue is logged by issue type, message id, message URL, thread id and issue URL. On success the bot posts the issue number, complexity band, title and link in the thread (`Filed as GitHub issue #<number> (complexity <band>): <title>` with the link on the next line, no preview card); if filing fails it posts a fixed error reply there with a **Retry** button (see [Retries](#retries)). With no thread, either goes as a reply to the summary message. On a route with a `project` table the link message's third line carries the roadmap note: "Added to the roadmap." or "Couldn't finish adding it to the roadmap; the owner can fix it by hand." On a route whose `project` table has `track_field`, the bot also sets the item's Track from the preview's Track dropdown.
 
-- The commands are synced to the `DISCORD_GUILD_ID` guild only, once per start. Outside a routed intake channel `/bug` and `/feature` are refused and `/help` says where to go; with `UNROUTED_COMMANDS=ignore` all three are ignored with no reply.
+- The commands are synced to the `DISCORD_GUILD_ID` guild only, once per start. Outside a routed intake channel the report commands are refused and `/help` says where to go; with `UNROUTED_COMMANDS=ignore` they are all ignored with no reply.
 - Each route's intake channel is matched by its `channel_id`; its name, category and guild are only checked at startup, per route (a mismatch logs a warning; a channel the bot cannot see logs an error).
 
 ### Reporting
 
 `/help` explains the steps below to a member, in a private reply only they see. In an intake channel it says reports can be filed there. Anywhere else it names the intake channels that member can see (at most 10), or, with `UNROUTED_COMMANDS=ignore`, it gets no reply, like the other commands. It never contacts GitHub, so it answers even when reports can't be filed. Its text is in `issue_bot/help.py`.
 
-1. Run `/bug` or `/feature` in an intake channel. A "New bug" or "New feature" form opens.
+1. Run `/bug`, `/feature` or another [declared type](#issue-types)'s command in an intake channel. A "New bug" (or "New feature", "New \<type\>") form opens.
 2. Fill in **Title** (required, up to 100 characters) and the route's questions for that type (one to four, set in the [route file](#configuration); each answer up to 4000 characters), then submit.
 3. You get a private preview that only you see: "Here's your report as it will be filed. Pick a complexity if the suggested one is off; **File** posts it; **Edit** changes it. This preview expires in 10 minutes.", with the issue body below it, the summary link shown as `(link added when filed)`, and a **Complexity** field with the band the rules suggest.
    - **S**, **M**, **L** and **XL** buttons change the band the issue is filed with; the rules and the bands are in [`docs/COMPLEXITY.md`](docs/COMPLEXITY.md).
@@ -52,11 +52,12 @@ Direction: [`plans/ROADMAP.md`](plans/ROADMAP.md). Next work: [`plans/META-PLAN.
 ### Known limits
 
 - A timeout can still leave an issue filed after an error, so filing re-runs automatically once, and each re-run (automatic or **Retry**) first looks for an issue already linking the same summary message among the repo's 100 newest issues and pull requests. If that lookup fails, the first attempt logs a WARNING and files anyway, while a re-filing stops and posts the error with a **Retry** button. Running the command again is a new report, so check the repo first.
-- `/bug`, `/feature` and `/help` are registered on Discord's side and persist when the bot stops: a command run while the bot is down fails in Discord ("The application did not respond") and files nothing. A redeploy re-syncs them.
+- The report commands and `/help` are registered on Discord's side and persist when the bot stops: a command run while the bot is down fails in Discord ("The application did not respond") and files nothing. A redeploy re-syncs them.
 - An open modal expires after 30 minutes, and a bot restart drops every open modal: its submit fails in Discord, and nothing is filed or logged.
 - The private confirmation means only that the summary was posted, not that the issue was filed. The filing outcome (link or error) appears in the thread, or as a reply to the summary when no thread opened; if that post fails too, the outcome shows only in the log (`could not send issue link …` or `could not send filing error …`).
 - The reporter's answers stay visible in the private preview until **File**, and also after an expiry or a failed filing, but the preview is an ephemeral message: Discord keeps it only for the reporter, and it can disappear when they reload or switch clients. A preview over 4096 characters shows only the start of the text, ending with "…preview shortened; the full text will be filed."; the filed issue is never cut.
-- A bot restart leaves an open preview's buttons dead (Discord shows "This interaction failed"); run the command again.
+- A bot restart leaves an open preview's buttons dead (Discord shows "This interaction failed"); run the command again. This is the same when the issue types changed: an old preview, form or **Retry** button never files as another type.
+- After a restart that removed an issue type, its command goes at the next sync. If that sync fails (`could not sync commands …`), Discord still offers the command, but it gets "The application did not respond", files nothing and logs `unhandled CommandNotFound in command tree …`. Issues and labels already on GitHub stay as they are.
 - A report is filed once: after **File**, an **Edit** submitted from another Discord client, or **File** on another preview of the same report, gets "This report was already filed" instead. This holds even when that filing failed, so after a failed filing press **Retry** on the error post, or, once that button no longer works, check the repo and run the command again. It holds within one bot process; a restart drops open previews anyway.
 - The **Retry** button is dead after a bot restart or after `RETRY_TIMEOUT` (a day), and a **Retry** press whose acknowledgement fails (an expired interaction or a Discord error) does not re-file: the presser gets a private error reply when Discord still accepts one, and the button stays on the post but no longer responds (Discord shows "This interaction failed"). Then run the command again after checking the repo.
 - Route file changes need a restart.
@@ -86,7 +87,7 @@ Issues filed to a public target repo are public, including the author's Discord 
 
 ### Configuration
 
-Instance settings and secrets come from the environment, and the routes from the TOML file at `ROUTES_PATH`. Every key is required, except the optional route `project` table (whose keys are then all required, apart from the optional `track_field` and `track_default`): there are no defaults in code. Copy the template and fill it in:
+Instance settings and secrets come from the environment, and the routes from the TOML file at `ROUTES_PATH`. Every key is required, except the optional [`types` tables](#issue-types) and the optional route `project` table (whose keys are then all required, apart from the optional `track_field` and `track_default`): there are no defaults in code. Copy the template and fill it in:
 
 ```sh
 cp example.env .env
@@ -115,19 +116,20 @@ Add one table per intake channel. For `channel_id`, enable Developer Mode in Dis
 
 | Field | Type | Meaning |
 |---|---|---|
+| `[types.<name>]` | table | Optional: one [issue type](#issue-types), for every route. Exactly `description` and `starting_band` |
 | `[routes.<name>]` | table | One route; the name is lowercase letters, digits, `-` or `_`, starting with a letter or digit |
 | `channel_id` | positive integer | Intake channel (matched by ID; no two routes may share one) |
 | `channel_name` | string | Expected channel name (startup sanity check only) |
 | `category` | string | Expected category name (startup sanity check only) |
 | `repo` | `owner/name` in `GITHUB_ORG` | Output repo |
 | `repo_id` | positive integer | Output repo id |
-| `labels.bug` / `labels.feature` | string | Label for `/bug` / `/feature` (a `[routes.<name>.labels]` table) |
-| `questions.bug` / `questions.feature` | array of tables | The form's questions for `/bug` / `/feature`, asked below the Title, 1 to 4 per type (`[[routes.<name>.questions.bug]]` tables). Each has exactly `label` (string, 1 to 45 characters, unique within the type), `style` (`"short"` for one line or `"paragraph"` for several) and `required` (`true` or `false`) |
+| `labels.<type>` | string | One label per issue type, such as `labels.bug` for `/bug` (a `[routes.<name>.labels]` table) |
+| `questions.<type>` | array of tables | The form's questions for each issue type, such as `questions.bug` for `/bug`, asked below the Title, 1 to 4 per type (`[[routes.<name>.questions.bug]]` tables). Each has exactly `label` (string, 1 to 45 characters, unique within the type), `style` (`"short"` for one line or `"paragraph"` for several) and `required` (`true` or `false`) |
 | `project.number` | positive integer | Optional `[routes.<name>.project]` table: the roadmap Project's number in `GITHUB_ORG`, from its URL (`github.com/orgs/<org>/projects/<number>`) |
 | `project.status_field` / `project.status` | string | The Project's Status single-select field name, and the option new items get |
 | `project.effort_field` | string | The single-select field set to the issue's complexity band; it needs options named `S`, `M`, `L` and `XL` |
 | `project.track_field` | string | Optional: the Project's Track single-select field name. With it the preview gets a Track dropdown and the bot sets the filed item's Track; absent, no dropdown. A name the Project has no single-select for also means no dropdown, with no error |
-| `project.track_default.bug` / `project.track_default.feature` | string | Optional `[routes.<name>.project.track_default]` table, allowed only with `track_field`: the Track option name pre-selected for that type. A name that isn't one of the shown options pre-selects nothing, with no log |
+| `project.track_default.<type>` | string | Optional `[routes.<name>.project.track_default]` table, allowed only with `track_field`: the Track option name pre-selected for that type. A name that isn't one of the shown options pre-selects nothing, with no log |
 
 Each route's `labels.*` type labels must already exist in its repo: a label an App requests that doesn't exist may be dropped or auto-created depending on its permissions _(unverified)_. The scratch-repo [smoke test](docs/SMOKE-TEST.md) confirms the label was applied. The bot creates the `complexity:<band>` labels itself ([`docs/COMPLEXITY.md`](docs/COMPLEXITY.md)).
 
@@ -138,6 +140,38 @@ The preview's Track dropdown holds at most 25 options (Discord's limit; labels o
 Pointing the bot at another channel or repo (for example a test channel) means changing only the route file. The bot reads the file once at startup, so restart it after editing the file.
 
 `.env` uses plain key-equals-value lines, with no quotes and no `export`. Docker's `--env-file` takes each value literally. The shell form below reads the same file correctly only when no value contains spaces, quotes, `$`, backticks or backslashes (the shell expands them); for such a value, use the Docker run, or export that key by hand with single quotes before starting the bot. The shell form runs in a subshell so the token is not left exported in your terminal.
+
+#### Issue types
+
+Each issue type is one slash command. A route file with no `[types.<name>]` table has the two types `bug` and `feature`. To add a type, declare the whole set at the top of the file:
+
+```toml
+[types.bug]
+description = "Report a bug as a GitHub issue"
+starting_band = "S"
+
+[types.feature]
+description = "Report a feature as a GitHub issue"
+starting_band = "M"
+
+[types.question]
+description = "Ask the maintainers a question"
+starting_band = "S"
+```
+
+Then give **every** route a `labels.question` and one to four `[[routes.<name>.questions.question]]` tables, create that label in each route's repo, and restart.
+
+- The tables are the whole set, not an addition: leave out `[types.bug]` and `/bug` goes. A type can't be declared for one route only, because Discord shows a server one list of commands. Commands and `/help` list the types in file order.
+- `<name>` is the command: 1 to 32 lowercase letters, digits or `-`, starting with a letter or digit. `help` is taken by the bot. The form's title and the public summary say "New \<name\>".
+- `description` is what Discord and `/help` show beside the command: one line, 1 to 60 characters. Everyone in the server can read it.
+- `starting_band` is `S`, `M`, `L` or `XL`: where the [complexity rating](docs/COMPLEXITY.md) starts.
+- At most 7 types. This and the 60 characters are tighter than Discord's own limits, so that `/help` always fits in one message.
+
+A mistake stops the bot at startup with exit code 2 and one line naming the key, for example `configuration error: types.question.starting_band must be S, M, L or XL`, or `configuration error: routes.<name>.labels must map bug, feature and question to label names` when a route lacks the new type's label. At each start the log lists the set: `report commands: /bug, /feature, /question`.
+
+#### Upgrading to issue types from the route file
+
+There is nothing to do. A route file with `bug` and `feature` and no `[types.<name>]` table keeps the same commands, descriptions, labels, questions and complexity ratings. Rolling back to an older build needs the `[types.<name>]` tables removed, with the labels, questions and Track defaults of every type but `bug` and `feature`: older builds reject the unknown keys and exit with code 2.
 
 #### Upgrading from single-target config
 
@@ -195,7 +229,7 @@ stops both: the image's `STOPSIGNAL SIGINT` triggers discord.py's graceful shutd
 
 1. No channel may appear in two containers' route files. Nothing can check this across containers, and both would answer.
 2. A command in a channel no container routes, including any thread (even one in an intake channel), gets Discord's "The application did not respond".
-3. Run the same image version in every container: each one syncs the guild's `/bug`, `/feature` and `/help` at start, and the last sync wins.
+3. Run the same image version in every container, and declare the same [issue types](#issue-types), with the same descriptions, in every route file: each container syncs the server's whole command list at start, and the last sync wins. Nothing can check this across containers, so compare their `report commands: …` log lines. A command one container lacks gets no reply in that container's channels.
 
 One process can also serve several channels from one route file, which is the simpler setup.
 

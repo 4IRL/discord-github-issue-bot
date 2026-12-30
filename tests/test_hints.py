@@ -34,7 +34,7 @@ from issue_bot.hints import (
     similar_reports,
 )
 from issue_bot.intake import IntakeModal, PreviewView, ReportSearch
-from issue_bot.issue_type import IssueType
+from issue_bot.issue_type import BUG
 from issue_bot.issues import PREVIEW_LINK, render_body, reported_link
 from tests import title_pairs
 from tests.conftest import (
@@ -76,7 +76,7 @@ def modal_with(
     track_lookup: Any = None,
 ) -> IntakeModal:
     modal = IntakeModal(
-        IssueType.BUG,
+        BUG,
         route,
         AsyncMock(),
         preview=preview,

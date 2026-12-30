@@ -1,6 +1,6 @@
 # Complexity ratings
 
-Every `/bug` and `/feature` report gets a complexity band, S, M, L or XL, before it is filed. Simple documented rules suggest the band, and the reporter can change it in the preview. The rules live in [`issue_bot/complexity.py`](../issue_bot/complexity.py); this page explains them.
+Every report gets a complexity band, S, M, L or XL, before it is filed. Simple documented rules suggest the band, and the reporter can change it in the preview. The rules live in [`issue_bot/complexity.py`](../issue_bot/complexity.py); this page explains them.
 
 ## The bands
 
@@ -13,7 +13,7 @@ Every `/bug` and `/feature` report gets a complexity band, S, M, L or XL, before
 
 ## The rules
 
-The report's type sets the starting band:
+The report's type sets the starting band. A route file that declares its [issue types](../README.md#issue-types) gives each one a `starting_band`; without them:
 
 - `bug` starts at S
 - `feature` starts at M
@@ -24,7 +24,7 @@ Then the total length of the answers raises it. The total counts the characters 
 - A total of at least 2000 characters raises it two steps.
 - The band never goes past XL.
 
-Two examples:
+Two examples, with those starting bands:
 
 - A `/bug` whose answers add up to 900 characters starts at S and is raised one step to M.
 - A `/feature` whose answers add up to 2100 characters starts at M and is raised two steps to XL. With 5000 characters it is still XL.

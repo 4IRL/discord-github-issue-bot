@@ -9,7 +9,9 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
 from issue_bot.config import (
     MAX_QUESTIONS,
+    MAX_TYPES,
     ROUTE_KEYS,
+    TYPE_DESCRIPTION_LIMIT,
     Config,
     ConfigError,
     ProjectConfig,
@@ -17,12 +19,14 @@ from issue_bot.config import (
     QuestionStyle,
     TargetConfig,
     UnroutedCommands,
+    _issue_types,
     _route_project,
     _route_questions,
     load_routes,
 )
-from issue_bot.issue_type import IssueType
-from tests.conftest import ONE_ROUTE_TOML, TWO_ROUTE_TOML, write_routes
+from issue_bot.complexity import Complexity
+from issue_bot.issue_type import BUG, DEFAULT_TYPES, FEATURE, IssueType
+from tests.conftest import ONE_ROUTE_TOML, QUESTION, THREE_TYPE_TOML, TWO_ROUTE_TOML, write_routes
 
 ALL_KEYS = [
     "DISCORD_TOKEN",
@@ -39,11 +43,11 @@ PRIVATE_KEY_ERROR = "GITHUB_APP_PRIVATE_KEY_PATH must name a readable RSA privat
 REPO_ROOT = Path(__file__).resolve().parent.parent
 # The questions ONE_ROUTE_TOML defines, for literals compared with a loaded route.
 ONE_ROUTE_QUESTIONS = {
-    IssueType.BUG: (
+    BUG: (
         Question("What happened?", QuestionStyle.PARAGRAPH, True),
         Question("Device", QuestionStyle.SHORT, False),
     ),
-    IssueType.FEATURE: (Question("The idea", QuestionStyle.PARAGRAPH, True),),
+    FEATURE: (Question("The idea", QuestionStyle.PARAGRAPH, True),),
 }
 
 
@@ -63,7 +67,7 @@ def test_full_env_loads(test_env: dict[str, str]) -> None:
         category="Intake",
         github_repo="example-org/example-repo",
         github_repo_id=222,
-        labels={IssueType.BUG: "bug", IssueType.FEATURE: "enhancement"},
+        labels={BUG: "bug", FEATURE: "enhancement"},
         questions=ONE_ROUTE_QUESTIONS,
         project=None,
     )
@@ -250,7 +254,7 @@ def test_private_key_encrypted_raises(
 
 def test_labels_read_only(route: TargetConfig) -> None:
     with pytest.raises(TypeError):
-        route.labels[IssueType.BUG] = "x"  # type: ignore[index]
+        route.labels[BUG] = "x"  # type: ignore[index]
 
 
 def make_target(
@@ -273,9 +277,9 @@ def make_target(
 @pytest.mark.parametrize(
     "labels",
     [
-        {IssueType.BUG: "bug"},
-        {IssueType.BUG: "bug", IssueType.FEATURE: "enhancement", "extra": "x"},
-        [IssueType.BUG, IssueType.FEATURE],
+        {},
+        {BUG: "bug", FEATURE: "enhancement", "extra": "x"},
+        [BUG, FEATURE],
     ],
 )
 def test_direct_construction_rejects_bad_labels(labels: object) -> None:
@@ -285,18 +289,18 @@ def test_direct_construction_rejects_bad_labels(labels: object) -> None:
 
 
 def test_direct_construction_makes_labels_read_only() -> None:
-    labels = {IssueType.BUG: "bug", IssueType.FEATURE: "enhancement"}
+    labels = {BUG: "bug", FEATURE: "enhancement"}
     target = make_target(labels)
-    labels[IssueType.BUG] = "changed"
-    assert target.labels[IssueType.BUG] == "bug"
+    labels[BUG] = "changed"
+    assert target.labels[BUG] == "bug"
     with pytest.raises(TypeError):
-        target.labels[IssueType.BUG] = "x"  # type: ignore[index]
+        target.labels[BUG] = "x"  # type: ignore[index]
 
 
 def test_direct_construction_rejects_bad_project() -> None:
     with pytest.raises(ConfigError) as excinfo:
         dataclasses.replace(
-            make_target({IssueType.BUG: "bug", IssueType.FEATURE: "enhancement"}),
+            make_target({BUG: "bug", FEATURE: "enhancement"}),
             project="x",  # type: ignore[arg-type]
         )
     assert str(excinfo.value) == "project must be a ProjectConfig or None"
@@ -316,7 +320,7 @@ ROUTE_FILE_KEYS = ["channel_id", "channel_name", "category", "repo", "repo_id", 
 
 
 def load_text(tmp_path: Path, text: str) -> Mapping[int, TargetConfig]:
-    return load_routes(str(write_routes(tmp_path, text)), ORG)
+    return load_routes(str(write_routes(tmp_path, text)), ORG)[1]
 
 
 def route_error(tmp_path: Path, text: str) -> str:
@@ -360,7 +364,7 @@ def test_one_route_loads(tmp_path: Path) -> None:
             category="Intake",
             github_repo="example-org/example-repo",
             github_repo_id=222,
-            labels={IssueType.BUG: "bug", IssueType.FEATURE: "enhancement"},
+            labels={BUG: "bug", FEATURE: "enhancement"},
             questions=ONE_ROUTE_QUESTIONS,
             project=None,
         )
@@ -373,7 +377,7 @@ def test_two_routes_load_in_file_order(tmp_path: Path) -> None:
     assert routes[556].name == "other"
     assert routes[556].github_repo == "example-org/other-repo"
     assert routes[556].github_repo_id == 223
-    assert dict(routes[556].labels) == {IssueType.BUG: "defect", IssueType.FEATURE: "idea"}
+    assert dict(routes[556].labels) == {BUG: "defect", FEATURE: "idea"}
 
 
 def test_routes_mapping_is_read_only(tmp_path: Path) -> None:
@@ -510,7 +514,7 @@ def test_route_with_track_keys_loads(tmp_path: Path) -> None:
         status="Todo",
         effort_field="Effort",
         track_field="Track",
-        track_defaults=((IssueType.BUG, "A · Bugs"),),
+        track_defaults=((BUG, "A · Bugs"),),
     )
 
 
@@ -531,8 +535,8 @@ def test_track_defaults_load_in_issue_type_order_and_stripped(tmp_path: Path) ->
     project = load_text(tmp_path, text)[555].project
     assert project is not None
     assert project.track_defaults == (
-        (IssueType.BUG, "A · Bugs"),
-        (IssueType.FEATURE, "B · Form & feedback"),
+        (BUG, "A · Bugs"),
+        (FEATURE, "B · Form & feedback"),
     )
 
 
@@ -586,11 +590,14 @@ def test_route_without_project_loads(tmp_path: Path) -> None:
             with_project() + TRACK_DEFAULT_HEADER + 'bug = "A · Bugs"\n',
             "routes.intake.project.track_default needs track_field",
         ),
+        (
+            with_project() + TRACK_FIELD_LINE + 'track_default = {chore = "x"}\n',
+            TRACK_DEFAULT_ERROR + " ('chore' has no table under [types])",
+        ),
         *[
             (with_project() + TRACK_FIELD_LINE + f"track_default = {value}\n", TRACK_DEFAULT_ERROR)
             for value in [
                 '"x"',
-                '{chore = "x"}',
                 '{bug = ""}',
                 '{bug = "  "}',
                 "{bug = 3}",
@@ -625,7 +632,7 @@ def test_padded_route_strings_are_stripped(tmp_path: Path) -> None:
     assert route.channel_name == "intake"
     assert route.category == "Intake"
     assert route.github_repo == "example-org/example-repo"
-    assert route.labels[IssueType.BUG] == "bug"
+    assert route.labels[BUG] == "bug"
 
 
 @pytest.mark.parametrize("repo", ['"example-org"', '"a/b/c"', '"example-org/.."'])
@@ -648,17 +655,21 @@ def test_route_repo_owner_matches_org_case_insensitively(tmp_path: Path) -> None
     "text",
     [
         without_route_keys(["feature"]),
-        ONE_ROUTE_TOML.replace(
-            'feature = "enhancement"', 'feature = "enhancement"\ndocs = "documentation"'
-        ),
         without_route_keys(["labels"]) + 'labels = "bug"\n',
         ONE_ROUTE_TOML.replace('feature = "enhancement"', 'feature = "  "'),
         ONE_ROUTE_TOML.replace('feature = "enhancement"', "feature = 5"),
     ],
-    ids=["missing-feature", "extra-docs", "not-a-table", "blank-value", "non-string-value"],
+    ids=["missing-feature", "not-a-table", "blank-value", "non-string-value"],
 )
 def test_bad_route_labels_raise(tmp_path: Path, text: str) -> None:
     assert route_error(tmp_path, text) == LABELS_ERROR
+
+
+def test_route_label_for_an_undeclared_type_raises(tmp_path: Path) -> None:
+    text = ONE_ROUTE_TOML.replace(
+        'feature = "enhancement"', 'feature = "enhancement"\ndocs = "documentation"'
+    )
+    assert route_error(tmp_path, text) == LABELS_ERROR + UNDECLARED_DOCS
 
 
 def test_duplicate_channel_id_raises(tmp_path: Path) -> None:
@@ -674,6 +685,9 @@ label = "The idea"
 style = "paragraph"
 required = true
 """
+
+
+UNDECLARED_DOCS = " ('docs' has no table under [types])"
 
 
 def with_inline_questions(value: str) -> str:
@@ -695,22 +709,22 @@ def extra_bug_questions(labels: list[str]) -> str:
 
 def test_route_questions_load(tmp_path: Path) -> None:
     route = load_text(tmp_path, ONE_ROUTE_TOML)[555]
-    assert route.questions[IssueType.BUG] == (
+    assert route.questions[BUG] == (
         Question("What happened?", QuestionStyle.PARAGRAPH, True),
         Question("Device", QuestionStyle.SHORT, False),
     )
-    assert route.questions[IssueType.BUG][1].style is QuestionStyle.SHORT
-    assert route.questions[IssueType.FEATURE] == (
+    assert route.questions[BUG][1].style is QuestionStyle.SHORT
+    assert route.questions[FEATURE] == (
         Question("The idea", QuestionStyle.PARAGRAPH, True),
     )
 
 
 def test_second_route_has_its_own_questions(tmp_path: Path) -> None:
     routes = load_text(tmp_path, TWO_ROUTE_TOML)
-    assert routes[556].questions[IssueType.BUG] == (
+    assert routes[556].questions[BUG] == (
         Question("Steps", QuestionStyle.PARAGRAPH, True),
     )
-    assert routes[556].questions[IssueType.FEATURE] == (
+    assert routes[556].questions[FEATURE] == (
         Question("Why?", QuestionStyle.SHORT, False),
     )
 
@@ -718,27 +732,27 @@ def test_second_route_has_its_own_questions(tmp_path: Path) -> None:
 def test_route_questions_read_only(tmp_path: Path) -> None:
     route = load_text(tmp_path, ONE_ROUTE_TOML)[555]
     with pytest.raises(TypeError):
-        route.questions[IssueType.BUG] = ()  # type: ignore[index]
+        route.questions[BUG] = ()  # type: ignore[index]
 
 
 def test_direct_construction_makes_questions_read_only() -> None:
     questions = dict(ONE_ROUTE_QUESTIONS)
-    target = make_target({IssueType.BUG: "bug", IssueType.FEATURE: "enhancement"}, questions)
-    questions[IssueType.BUG] = (Question("Changed", QuestionStyle.SHORT, False),)
-    assert target.questions[IssueType.BUG] == ONE_ROUTE_QUESTIONS[IssueType.BUG]
+    target = make_target({BUG: "bug", FEATURE: "enhancement"}, questions)
+    questions[BUG] = (Question("Changed", QuestionStyle.SHORT, False),)
+    assert target.questions[BUG] == ONE_ROUTE_QUESTIONS[BUG]
     with pytest.raises(TypeError):
-        target.questions[IssueType.BUG] = ()  # type: ignore[index]
+        target.questions[BUG] = ()  # type: ignore[index]
 
 
 @pytest.mark.parametrize(
     "questions",
     [
-        {IssueType.BUG: ONE_ROUTE_QUESTIONS[IssueType.BUG]},
-        {**ONE_ROUTE_QUESTIONS, "extra": ONE_ROUTE_QUESTIONS[IssueType.BUG]},
-        {**ONE_ROUTE_QUESTIONS, IssueType.BUG: ()},
-        {**ONE_ROUTE_QUESTIONS, IssueType.BUG: ONE_ROUTE_QUESTIONS[IssueType.FEATURE] * 5},
-        {**ONE_ROUTE_QUESTIONS, IssueType.BUG: list(ONE_ROUTE_QUESTIONS[IssueType.BUG])},
-        {**ONE_ROUTE_QUESTIONS, IssueType.BUG: ("What happened?",)},
+        {BUG: ONE_ROUTE_QUESTIONS[BUG]},
+        {**ONE_ROUTE_QUESTIONS, "extra": ONE_ROUTE_QUESTIONS[BUG]},
+        {**ONE_ROUTE_QUESTIONS, BUG: ()},
+        {**ONE_ROUTE_QUESTIONS, BUG: ONE_ROUTE_QUESTIONS[FEATURE] * 5},
+        {**ONE_ROUTE_QUESTIONS, BUG: list(ONE_ROUTE_QUESTIONS[BUG])},
+        {**ONE_ROUTE_QUESTIONS, BUG: ("What happened?",)},
         list(ONE_ROUTE_QUESTIONS),
     ],
     ids=[
@@ -752,7 +766,7 @@ def test_direct_construction_makes_questions_read_only() -> None:
     ],
 )
 def test_direct_construction_rejects_bad_questions(questions: object) -> None:
-    labels = {IssueType.BUG: "bug", IssueType.FEATURE: "enhancement"}
+    labels = {BUG: "bug", FEATURE: "enhancement"}
     with pytest.raises(ConfigError) as excinfo:
         make_target(labels, questions)  # type: ignore[arg-type]
     assert str(excinfo.value) == "questions must have one entry per IssueType"
@@ -770,7 +784,7 @@ def test_direct_construction_rejects_bad_questions(questions: object) -> None:
             ONE_ROUTE_TOML
             + '\n[[routes.intake.questions.docs]]\nlabel = "Page"\nstyle = "short"\n'
             "required = true\n",
-            QUESTIONS_MAP_ERROR,
+            QUESTIONS_MAP_ERROR + UNDECLARED_DOCS,
         ),
         (with_inline_questions("1"), QUESTIONS_MAP_ERROR),
         (with_inline_questions('{ bug = "x", feature = "y" }'), QUESTIONS_MAP_ERROR),
@@ -859,18 +873,18 @@ def test_bad_route_questions_raise(tmp_path: Path, text: str, expected: str) -> 
 
 def test_label_of_45_characters_loads(tmp_path: Path) -> None:
     text = ONE_ROUTE_TOML.replace('label = "Device"', f'label = "{"x" * 45}"')
-    assert load_text(tmp_path, text)[555].questions[IssueType.BUG][1].label == "x" * 45
+    assert load_text(tmp_path, text)[555].questions[BUG][1].label == "x" * 45
 
 
 def test_padded_question_label_is_stripped(tmp_path: Path) -> None:
     text = ONE_ROUTE_TOML.replace('label = "Device"', f'label = " {"x" * 45} "')
-    assert load_text(tmp_path, text)[555].questions[IssueType.BUG][1].label == "x" * 45
+    assert load_text(tmp_path, text)[555].questions[BUG][1].label == "x" * 45
 
 
 def test_same_label_in_both_types_loads(tmp_path: Path) -> None:
     text = ONE_ROUTE_TOML.replace('label = "The idea"', 'label = "What happened?"')
     route = load_text(tmp_path, text)[555]
-    assert route.questions[IssueType.FEATURE][0].label == "What happened?"
+    assert route.questions[FEATURE][0].label == "What happened?"
 
 
 @pytest.mark.parametrize(
@@ -900,19 +914,124 @@ def test_example_routes_shape() -> None:
     # Not loaded through load_routes: the example's placeholder ids are 0 by design.
     with open(REPO_ROOT / "example.routes.toml", "rb") as file:
         data = tomllib.load(file)
+    types = _issue_types(data)
+    assert types == DEFAULT_TYPES
     routes = data["routes"]
     assert isinstance(routes, dict)
     assert routes
     for name, route in routes.items():
         assert set(route) == set(ROUTE_KEYS)
-        assert set(route["labels"]) == {t.value for t in IssueType}
-        assert set(route["questions"]) == {t.value for t in IssueType}
+        assert set(route["labels"]) == {t.name for t in DEFAULT_TYPES}
+        assert set(route["questions"]) == {t.name for t in DEFAULT_TYPES}
         for questions in route["questions"].values():
             assert 1 <= len(questions) <= MAX_QUESTIONS
         # The real validator checks every example question's keys, style and label length.
-        _route_questions(route, f"routes.{name}")
-        project = _route_project(route, f"routes.{name}")
+        _route_questions(route, f"routes.{name}", types)
+        project = _route_project(route, f"routes.{name}", types)
         if name == "c4i":
             assert project is not None
             assert project.track_field == "Track"
-            assert project.track_defaults == ((IssueType.BUG, "A · Bugs"),)
+            assert project.track_defaults == ((BUG, "A · Bugs"),)
+
+
+BUG_TYPE = '[types.bug]\ndescription = "Report a bug"\nstarting_band = "S"\n'
+
+
+def with_types(types: str) -> str:
+    return types + "\n" + ONE_ROUTE_TOML
+
+
+def test_route_file_without_types_has_bug_and_feature(tmp_path: Path) -> None:
+    types, routes = load_routes(str(write_routes(tmp_path, ONE_ROUTE_TOML)), ORG)
+    assert types == DEFAULT_TYPES
+    assert [str(issue_type) for issue_type in types] == ["bug", "feature"]
+    assert list(routes[555].labels) == [BUG, FEATURE]
+
+
+def test_declared_types_load_in_file_order(test_env: dict[str, str], tmp_path: Path) -> None:
+    path = write_routes(tmp_path / "three", THREE_TYPE_TOML)
+    config = Config.from_env({**test_env, "ROUTES_PATH": str(path)})
+    assert config.types == (QUESTION, BUG, FEATURE)
+    route = config.routes[555]
+    assert route.labels[QUESTION] == "help wanted"
+    assert route.questions[QUESTION] == (
+        Question("What do you want to know?", QuestionStyle.PARAGRAPH, True),
+    )
+    assert route.project is not None
+    assert route.project.track_defaults == ((QUESTION, "Q"), (BUG, "A · Bugs"))
+    hash(route.project)
+
+
+def test_a_type_the_route_lacks_is_named(tmp_path: Path) -> None:
+    label = 'question = "help wanted"\n'
+    assert label in THREE_TYPE_TOML
+    assert route_error(tmp_path, THREE_TYPE_TOML.replace(label, "")) == (
+        "routes.intake.labels must map question, bug and feature to label names"
+    )
+
+
+def test_types_replace_the_default_set(tmp_path: Path) -> None:
+    """Declaring one new type alone would drop bug and feature: startup says which is missing."""
+    text = with_types(BUG_TYPE.replace("types.bug", "types.question")).replace(
+        "[routes.intake.labels]\n", '[routes.intake.labels]\nquestion = "question"\n'
+    )
+    assert route_error(tmp_path, text) == (
+        "routes.intake.labels must map question to label names ('bug' has no table under [types])"
+    )
+
+
+NAME_RULE = (
+    ": a type is a Discord command, so use 1 to 32 lowercase letters, digits or -,"
+    " starting with a letter or digit"
+)
+DESCRIPTION_ERROR = (
+    f"types.bug.description must be one line of at most {TYPE_DESCRIPTION_LIMIT} characters"
+)
+BAND_ERROR = "types.bug.starting_band must be S, M, L or XL"
+
+
+@pytest.mark.parametrize(
+    ("types", "expected"),
+    [
+        ("types = 1", "types must hold at least one [types.<name>] table"),
+        ("[types]", "types must hold at least one [types.<name>] table"),
+        ("[types]\nbug = 1", "types.bug must be a table"),
+        *[
+            (BUG_TYPE.replace("types.bug", f'types."{name}"'), f"types has a bad name {name!r}{NAME_RULE}")
+            for name in ["", "Bug", "a b", "a_b", "-a", "idée", "x" * 33]
+        ],
+        (
+            BUG_TYPE.replace("types.bug", "types.help"),
+            "types.help can't be used: /help is the bot's own command",
+        ),
+        (BUG_TYPE + "label = 1", "types.bug has unknown key 'label'"),
+        ('[types.bug]\nstarting_band = "S"', "types.bug.description is required"),
+        (BUG_TYPE.replace("Report a bug", " "), "types.bug.description is required"),
+        (BUG_TYPE.replace('"Report a bug"', "1"), "types.bug.description must be a string"),
+        (BUG_TYPE.replace("Report a bug", "x" * (TYPE_DESCRIPTION_LIMIT + 1)), DESCRIPTION_ERROR),
+        (BUG_TYPE.replace("Report a bug", "a\\nb"), DESCRIPTION_ERROR),
+        ('[types.bug]\ndescription = "Report"', "types.bug.starting_band is required"),
+        (BUG_TYPE.replace('"S"', '"s"'), BAND_ERROR),
+        (BUG_TYPE.replace('"S"', "1"), BAND_ERROR),
+        (
+            "\n".join(BUG_TYPE.replace("bug]", f"t{n}]") for n in range(MAX_TYPES + 1)),
+            f"types must hold at most {MAX_TYPES} [types.<name>] tables",
+        ),
+    ],
+)
+def test_bad_types_raise(tmp_path: Path, types: str, expected: str) -> None:
+    assert route_error(tmp_path, with_types(types)) == expected
+
+
+def test_types_load_at_the_limits() -> None:
+    names = [f"{n}" + "-" * 31 for n in range(MAX_TYPES)]
+    table = {"description": "x" * TYPE_DESCRIPTION_LIMIT, "starting_band": "XL"}
+    types = _issue_types({"types": dict.fromkeys(names, table)})
+    assert [issue_type.name for issue_type in types] == names
+    assert {issue_type.starting_band for issue_type in types} == {Complexity.XL}
+
+
+def test_config_rejects_routes_without_its_types(config: Config) -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        dataclasses.replace(config, types=(BUG,))
+    assert str(excinfo.value) == "every route must have the same issue types"

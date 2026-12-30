@@ -13,7 +13,7 @@ from issue_bot.complexity import Complexity
 from issue_bot.config import Config, ProjectConfig, TargetConfig
 from issue_bot.github import FiledIssue
 from issue_bot.handler import IssueCandidate
-from issue_bot.issue_type import IssueType
+from issue_bot.issue_type import BUG, IssueType
 
 
 ISSUE_URL = "https://github.com/example-org/example-repo/issues/7"
@@ -71,6 +71,43 @@ required = true
 label = "Why?"
 style = "short"
 required = false
+"""
+)
+
+# A third type declared in the route file, first in file order.
+QUESTION = IssueType("question", "Ask the maintainers a question", Complexity.L)
+THREE_TYPE_TOML = (
+    """\
+[types.question]
+description = "Ask the maintainers a question"
+starting_band = "L"
+
+[types.bug]
+description = "Report a bug as a GitHub issue"
+starting_band = "S"
+
+[types.feature]
+description = "Report a feature as a GitHub issue"
+starting_band = "M"
+
+"""
+    + ONE_ROUTE_TOML.replace('bug = "bug"\n', 'bug = "bug"\nquestion = "help wanted"\n')
+    + """
+[[routes.intake.questions.question]]
+label = "What do you want to know?"
+style = "paragraph"
+required = true
+
+[routes.intake.project]
+number = 2
+status_field = "Status"
+status = "Todo"
+effort_field = "Effort"
+track_field = "Track"
+
+[routes.intake.project.track_default]
+bug = "A · Bugs"
+question = "Q"
 """
 )
 
@@ -190,6 +227,13 @@ def two_route_config(test_env: dict[str, str], tmp_path: Path) -> Config:
 
 
 @pytest.fixture
+def three_type_config(test_env: dict[str, str], tmp_path: Path) -> Config:
+    """A config whose route file declares ``question`` beside ``bug`` and ``feature``."""
+    path = write_routes(tmp_path / "three", THREE_TYPE_TOML)
+    return Config.from_env({**test_env, "ROUTES_PATH": str(path)})
+
+
+@pytest.fixture
 def route(config: Config) -> TargetConfig:
     """The test config's only route."""
     return next(iter(config.routes.values()))
@@ -244,7 +288,7 @@ def make_candidate(route: TargetConfig) -> CandidateFactory:
 
     def factory(
         *,
-        type: IssueType = IssueType.BUG,
+        type: IssueType = BUG,
         title: str = "Fix it",
         answers: tuple[tuple[str, str], ...] = (("What happened?", "Steps"),),
         complexity: Complexity = Complexity.S,
