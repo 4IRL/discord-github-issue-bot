@@ -3,16 +3,16 @@ from types import SimpleNamespace
 from issue_bot.complexity import Complexity
 from issue_bot.config import TargetConfig
 from issue_bot.handler import candidate_from_submission
-from issue_bot.issue_type import IssueType
+from issue_bot.issue_type import BUG
 
 
 def test_candidate_from_submission_fields(route: TargetConfig) -> None:
     user = SimpleNamespace(id=7, display_name="Alice")
     message = SimpleNamespace(id=99, jump_url="https://discord.com/channels/111/555/99")
     candidate = candidate_from_submission(
-        IssueType.BUG, "Fix it", (("Q", "A"),), Complexity.M, user, message, route
+        BUG, "Fix it", (("Q", "A"),), Complexity.M, user, message, route
     )
-    assert candidate.type is IssueType.BUG
+    assert candidate.type is BUG
     assert candidate.title == "Fix it"
     assert candidate.answers == (("Q", "A"),)
     assert candidate.complexity is Complexity.M
@@ -27,7 +27,7 @@ def test_submission_candidate_repr_hides_text(route: TargetConfig) -> None:
     user = SimpleNamespace(id=7, display_name="Alice")
     message = SimpleNamespace(id=99, jump_url="https://discord.com/channels/111/555/99")
     candidate = candidate_from_submission(
-        IssueType.BUG,
+        BUG,
         "Secret title words",
         (("Q", "Secret body words"),),
         Complexity.M,
@@ -47,11 +47,11 @@ def test_candidate_from_submission_track_defaults_none_and_shows_in_repr(
     user = SimpleNamespace(id=7, display_name="Alice")
     message = SimpleNamespace(id=99, jump_url="https://discord.com/channels/111/555/99")
     plain = candidate_from_submission(
-        IssueType.BUG, "Fix it", (("Q", "A"),), Complexity.M, user, message, route
+        BUG, "Fix it", (("Q", "A"),), Complexity.M, user, message, route
     )
     assert plain.track is None
     picked = candidate_from_submission(
-        IssueType.BUG, "Fix it", (("Q", "A"),), Complexity.M, user, message, route, "A · Bugs"
+        BUG, "Fix it", (("Q", "A"),), Complexity.M, user, message, route, "A · Bugs"
     )
     assert picked.track == "A · Bugs"
     # A Project option name is not member text, so it stays in repr.

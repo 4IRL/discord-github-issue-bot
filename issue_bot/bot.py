@@ -296,7 +296,7 @@ class IntakeTree(app_commands.CommandTree):
 
 
 class IssueBot(discord.Client):
-    """Registers ``/bug``, ``/feature`` and ``/help`` in the configured guild.
+    """Registers one command per issue type, plus ``/help``, in the configured guild.
 
     A report is posted as a public summary message in the route's intake channel once its
     reporter presses **File** on the private preview, and that message and its candidate go to
@@ -342,7 +342,7 @@ class IssueBot(discord.Client):
                 track_lookup=self.track_lookup,
                 report_search=self.report_search,
             )
-            for issue_type in IssueType
+            for issue_type in config.types
         ]
         # Help describes the very commands registered here, so it can't list others.
         help_ = help_command(report_commands, config.routes, config.unrouted)
@@ -357,6 +357,10 @@ class IssueBot(discord.Client):
         is logged and the bot still runs: commands from an earlier sync keep working, and
         the per-command check still guards members.
         """
+        # Instances sharing a token must log the same line: the last one to sync wins.
+        logger.info(
+            "report commands: %s", ", ".join(f"/{issue_type}" for issue_type in self.config.types)
+        )
         await self._sync_commands()
         await self._check_github_access()
 

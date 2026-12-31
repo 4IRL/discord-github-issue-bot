@@ -8,7 +8,7 @@ import pytest
 from issue_bot.complexity import Complexity
 from issue_bot.config import TargetConfig
 from issue_bot.github import FiledIssue, GitHubError
-from issue_bot.issue_type import IssueType
+from issue_bot.issue_type import BUG, FEATURE, IssueType
 from issue_bot.issues import (
     ISSUE_TITLE_LIMIT,
     PREVIEW_LINK,
@@ -112,8 +112,8 @@ def test_render_body_with_preview_link_matches_issue_body(
 @pytest.mark.parametrize(
     ("issue_type", "expected"),
     [
-        (IssueType.BUG, ["bug", "complexity:S"]),
-        (IssueType.FEATURE, ["enhancement", "complexity:S"]),
+        (BUG, ["bug", "complexity:S"]),
+        (FEATURE, ["enhancement", "complexity:S"]),
     ],
 )
 def test_issue_labels_follow_config(
@@ -126,9 +126,9 @@ def test_issue_labels_use_target_mapping(
     route: TargetConfig, make_candidate: CandidateFactory
 ) -> None:
     custom_route = dataclasses.replace(
-        route, labels={IssueType.BUG: "bug", IssueType.FEATURE: "idea"}
+        route, labels={BUG: "bug", FEATURE: "idea"}
     )
-    candidate = make_candidate(type=IssueType.FEATURE, title="T", answers=(), target=custom_route)
+    candidate = make_candidate(type=FEATURE, title="T", answers=(), target=custom_route)
     assert issue_labels(candidate) == ["idea", "complexity:S"]
 
 

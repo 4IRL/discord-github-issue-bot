@@ -1,6 +1,6 @@
 # CLAUDE.md — discord-github-issue-bot
 
-A Discord bot that turns `/bug` and `/feature` reports, made through a modal in one of its configured intake channels of a Discord server, into fleshed-out GitHub issues in that channel's route repo in the 4IRL GitHub org and onto that repo's roadmap. Its first target (an example) is `#c4i-github-issues` in the 4irl server → `4IRL/chores4irl`.
+A Discord bot that turns member reports (`/bug`, `/feature` or the issue types its route file declares), made through a modal in one of its configured intake channels of a Discord server, into fleshed-out GitHub issues in that channel's route repo in the 4IRL GitHub org and onto that repo's roadmap. Its first target (an example) is `#c4i-github-issues` in the 4irl server → `4IRL/chores4irl`.
 
 <!-- Project-specific rules only. Global rules (secrets, branch guard, sandbox, env-var
 parsing) come from ~/.claude/CLAUDE.md and are not repeated here. -->

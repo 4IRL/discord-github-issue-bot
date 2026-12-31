@@ -48,7 +48,7 @@ from issue_bot.intake import (
     preview_embed,
     summary_text,
 )
-from issue_bot.issue_type import IssueType
+from issue_bot.issue_type import BUG, DEFAULT_TYPES, FEATURE, IssueType
 from issue_bot.issues import PREVIEW_LINK, render_body
 from issue_bot.threads import FILING_ERROR_REPLY, filed_reply
 from tests.conftest import (
@@ -75,7 +75,7 @@ def filled_modal(
     route: TargetConfig,
     hook: CandidateHook,
     *,
-    issue_type: IssueType = IssueType.BUG,
+    issue_type: IssueType = BUG,
     title: str = "Fix it",
     answers: Sequence[str] = ("Steps",),
     track_lookup: TrackLookup | None = None,
@@ -122,7 +122,7 @@ async def edited_submit(modal: IntakeModal, interaction: SimpleNamespace) -> Non
 
 
 def test_bug_modal_fields(route: TargetConfig) -> None:
-    modal = IntakeModal(IssueType.BUG, route, AsyncMock())
+    modal = IntakeModal(BUG, route, AsyncMock())
     assert modal.title == "New bug"
     assert modal.timeout == MODAL_TIMEOUT
     assert len(modal.children) == 3
@@ -139,7 +139,7 @@ def test_bug_modal_fields(route: TargetConfig) -> None:
 
 
 def test_feature_modal_fields(route: TargetConfig) -> None:
-    modal = IntakeModal(IssueType.FEATURE, route, AsyncMock())
+    modal = IntakeModal(FEATURE, route, AsyncMock())
     assert modal.title == "New feature"
     assert modal.timeout == MODAL_TIMEOUT
     assert len(modal.children) == 2
@@ -158,11 +158,11 @@ def test_modal_prefills_from_draft(route: TargetConfig) -> None:
         Complexity.S,
         False,
     )
-    modal = IntakeModal(IssueType.BUG, route, AsyncMock(), draft=draft)
+    modal = IntakeModal(BUG, route, AsyncMock(), draft=draft)
     assert modal.title_input.default == "Fix it"
     assert modal.answer_inputs[0].default == "Steps"
     assert modal.answer_inputs[1].default == ""
-    blank = IntakeModal(IssueType.BUG, route, AsyncMock())
+    blank = IntakeModal(BUG, route, AsyncMock())
     assert blank.title_input.default is None
     assert all(answer_input.default is None for answer_input in blank.answer_inputs)
 
@@ -182,7 +182,7 @@ def test_draft_repr_hides_text() -> None:
 
 
 def test_command_names_follow_issue_type(config: Config) -> None:
-    for issue_type in IssueType:
+    for issue_type in DEFAULT_TYPES:
         command = intake_command(issue_type, config.routes, config.unrouted, AsyncMock())
         assert command.name == str(issue_type)
         assert len(command.description) < 100
@@ -191,13 +191,13 @@ def test_command_names_follow_issue_type(config: Config) -> None:
 async def test_command_opens_modal_in_intake_channel(
     config: Config, make_interaction: InteractionFactory
 ) -> None:
-    command = intake_command(IssueType.FEATURE, config.routes, config.unrouted, AsyncMock())
+    command = intake_command(FEATURE, config.routes, config.unrouted, AsyncMock())
     interaction = make_interaction()
     await command.callback(interaction)
     interaction.response.send_modal.assert_awaited_once()
     modal = interaction.response.send_modal.await_args.args[0]
     assert isinstance(modal, IntakeModal)
-    assert modal.issue_type is IssueType.FEATURE
+    assert modal.issue_type is FEATURE
     interaction.response.send_message.assert_not_awaited()
 
 
@@ -209,7 +209,7 @@ async def test_command_refused_outside_intake_channel(
     channel_id: int | None,
 ) -> None:
     hook = AsyncMock()
-    command = intake_command(IssueType.BUG, config.routes, config.unrouted, hook)
+    command = intake_command(BUG, config.routes, config.unrouted, hook)
     interaction = make_interaction(channel_id=channel_id)
     with caplog.at_level(logging.INFO):
         await command.callback(interaction)
@@ -230,7 +230,7 @@ async def test_command_ignored_outside_routes(
 ) -> None:
     hook = AsyncMock()
     check = AsyncMock()
-    command = intake_command(IssueType.BUG, config.routes, UnroutedCommands.IGNORE, hook, check)
+    command = intake_command(BUG, config.routes, UnroutedCommands.IGNORE, hook, check)
     interaction = make_interaction(channel_id=channel_id)
     with caplog.at_level(logging.INFO):
         await command.callback(interaction)
@@ -252,7 +252,7 @@ async def test_command_ignored_outside_routes(
 async def test_command_opens_modal_in_routed_channel_when_ignoring(
     config: Config, make_interaction: InteractionFactory
 ) -> None:
-    command = intake_command(IssueType.BUG, config.routes, UnroutedCommands.IGNORE, AsyncMock())
+    command = intake_command(BUG, config.routes, UnroutedCommands.IGNORE, AsyncMock())
     interaction = make_interaction()
     await command.callback(interaction)
     interaction.response.send_modal.assert_awaited_once()
@@ -263,7 +263,7 @@ async def test_command_opens_modal_when_filing_check_passes(
     config: Config, route: TargetConfig, make_interaction: InteractionFactory
 ) -> None:
     check = AsyncMock()
-    command = intake_command(IssueType.BUG, config.routes, config.unrouted, AsyncMock(), check)
+    command = intake_command(BUG, config.routes, config.unrouted, AsyncMock(), check)
     interaction = make_interaction()
     await command.callback(interaction)
     check.assert_awaited_once_with(route)
@@ -276,7 +276,7 @@ async def test_command_refused_when_filing_check_fails(
 ) -> None:
     hook = AsyncMock()
     check = AsyncMock(side_effect=GitHubError("token", 404))
-    command = intake_command(IssueType.BUG, config.routes, config.unrouted, hook, check)
+    command = intake_command(BUG, config.routes, config.unrouted, hook, check)
     interaction = make_interaction()
     with caplog.at_level(logging.INFO):
         await command.callback(interaction)
@@ -302,7 +302,7 @@ async def test_command_refused_when_filing_check_times_out(
         await asyncio.Event().wait()
 
     command = intake_command(
-        IssueType.FEATURE, config.routes, config.unrouted, AsyncMock(), never_finishes
+        FEATURE, config.routes, config.unrouted, AsyncMock(), never_finishes
     )
     interaction = make_interaction()
     with caplog.at_level(logging.INFO):
@@ -320,7 +320,7 @@ async def test_command_refused_when_filing_check_raises_unexpectedly(
     config: Config, make_interaction: InteractionFactory, caplog: pytest.LogCaptureFixture
 ) -> None:
     check = AsyncMock(side_effect=ValueError("Secret exception words"))
-    command = intake_command(IssueType.BUG, config.routes, config.unrouted, AsyncMock(), check)
+    command = intake_command(BUG, config.routes, config.unrouted, AsyncMock(), check)
     interaction = make_interaction()
     with caplog.at_level(logging.INFO):
         await command.callback(interaction)
@@ -339,7 +339,7 @@ async def test_command_refused_outside_channel_before_filing_check(
     config: Config, make_interaction: InteractionFactory
 ) -> None:
     check: FilingCheck = AsyncMock()
-    command = intake_command(IssueType.BUG, config.routes, config.unrouted, AsyncMock(), check)
+    command = intake_command(BUG, config.routes, config.unrouted, AsyncMock(), check)
     interaction = make_interaction(channel_id=556)
     await command.callback(interaction)
     interaction.response.send_message.assert_awaited_once_with(INTAKE_REFUSAL, ephemeral=True)
@@ -356,7 +356,7 @@ async def test_two_routes_dispatch_by_channel(
 ) -> None:
     check = AsyncMock()
     command = intake_command(
-        IssueType.BUG, two_route_config.routes, two_route_config.unrouted, AsyncMock(), check
+        BUG, two_route_config.routes, two_route_config.unrouted, AsyncMock(), check
     )
     interaction = make_interaction(channel_id=channel_id)
     await command.callback(interaction)
@@ -373,7 +373,7 @@ async def test_two_routes_refuse_unrouted_channel(
     two_route_config: Config, make_interaction: InteractionFactory
 ) -> None:
     command = intake_command(
-        IssueType.BUG, two_route_config.routes, UnroutedCommands.REFUSE, AsyncMock()
+        BUG, two_route_config.routes, UnroutedCommands.REFUSE, AsyncMock()
     )
     interaction = make_interaction(channel_id=557)
     await command.callback(interaction)
@@ -385,7 +385,7 @@ async def test_two_routes_ignore_unrouted_channel(
     two_route_config: Config, make_interaction: InteractionFactory
 ) -> None:
     command = intake_command(
-        IssueType.BUG, two_route_config.routes, UnroutedCommands.IGNORE, AsyncMock()
+        BUG, two_route_config.routes, UnroutedCommands.IGNORE, AsyncMock()
     )
     interaction = make_interaction(channel_id=557)
     await command.callback(interaction)
@@ -429,7 +429,7 @@ async def test_submit_defers_privately_first(
 
 def test_summary_text_escapes_markdown() -> None:
     assert (
-        summary_text(IssueType.BUG, "**x** [y](https://e.com)", "<@7>")
+        summary_text(BUG, "**x** [y](https://e.com)", "<@7>")
         == "**New bug** from <@7>: \\*\\*x\\*\\* \\[y](https://e.com)"
     )
 
@@ -500,7 +500,7 @@ async def test_file_acks_then_posts_summary_without_pings(
     )
     button_interaction.channel.send.assert_awaited_once()
     send_call = button_interaction.channel.send.await_args
-    assert send_call.args == (summary_text(IssueType.BUG, "Fix it", "<@7>"),)
+    assert send_call.args == (summary_text(BUG, "Fix it", "<@7>"),)
     assert send_call.kwargs["allowed_mentions"] is NO_MENTIONS
     assert send_call.kwargs["suppress_embeds"] is True
 
@@ -532,7 +532,7 @@ async def test_file_hands_summary_and_candidate_to_hook(
     hook.assert_awaited_once()
     awaited_message, candidate = hook.await_args.args
     assert awaited_message is summary
-    assert candidate.type is IssueType.BUG
+    assert candidate.type is BUG
     assert candidate.title == "Fix it"
     assert candidate.answers == (("What happened?", "Steps"), ("Device", ""))
     assert candidate.author_name == "Alice"
@@ -715,7 +715,7 @@ async def test_edit_reopens_modal_prefilled(
     button_interaction.response.send_modal.assert_awaited_once()
     modal = button_interaction.response.send_modal.await_args.args[0]
     assert isinstance(modal, IntakeModal)
-    assert modal.issue_type is IssueType.BUG
+    assert modal.issue_type is BUG
     assert modal.title_input.default == "Fix it"
     assert [answer_input.default for answer_input in modal.answer_inputs] == ["Steps", "Pixel"]
     assert not view.is_finished()
@@ -1063,7 +1063,7 @@ async def test_modal_on_error_logs_type_only(
     error: Exception,
     expected: str,
 ) -> None:
-    modal = IntakeModal(IssueType.BUG, route, AsyncMock())
+    modal = IntakeModal(BUG, route, AsyncMock())
     with caplog.at_level(logging.INFO):
         await modal.on_error(make_interaction(), error)
     assert intake_messages(caplog, logging.ERROR) == [expected]
@@ -1076,7 +1076,7 @@ async def test_modal_on_error_logs_type_only(
 async def test_modal_on_error_replies_privately(
     route: TargetConfig, make_interaction: InteractionFactory, is_done: bool
 ) -> None:
-    modal = IntakeModal(IssueType.BUG, route, AsyncMock())
+    modal = IntakeModal(BUG, route, AsyncMock())
     interaction = make_interaction()
     interaction.response.is_done.return_value = is_done
     await modal.on_error(interaction, RuntimeError("boom"))
@@ -1097,7 +1097,7 @@ async def test_modal_on_error_reply_failure_swallowed(
     caplog: pytest.LogCaptureFixture,
     is_done: bool,
 ) -> None:
-    modal = IntakeModal(IssueType.BUG, route, AsyncMock())
+    modal = IntakeModal(BUG, route, AsyncMock())
     interaction = make_interaction()
     interaction.response.is_done.return_value = is_done
     failing = interaction.followup.send if is_done else interaction.response.send_message
@@ -1117,7 +1117,7 @@ async def test_modal_on_error_reply_non_http_failure_swallowed(
     make_interaction: InteractionFactory,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    modal = IntakeModal(IssueType.BUG, route, AsyncMock())
+    modal = IntakeModal(BUG, route, AsyncMock())
     interaction = make_interaction()
     interaction.response.send_message.side_effect = RuntimeError("Secret exception words")
     with caplog.at_level(logging.INFO):
@@ -1134,7 +1134,7 @@ async def test_fresh_submit_draft_carries_suggested_band(
     route: TargetConfig, make_interaction: InteractionFactory
 ) -> None:
     view = await submitted_preview(route, AsyncMock(), make_interaction(), answers=("Steps",))
-    expected = rate(IssueType.BUG, (("What happened?", "Steps"), ("Device", "")))
+    expected = rate(BUG.starting_band, (("What happened?", "Steps"), ("Device", "")))
     assert view.draft.suggested == view.draft.complexity == expected
     assert view.draft.overridden is False
 
@@ -1337,7 +1337,7 @@ def track_route(project_route: TargetConfig) -> TargetConfig:
     return replace(
         project_route,
         project=replace(
-            PROJECT, track_field="Track", track_defaults=((IssueType.BUG, "A · Bugs"),)
+            PROJECT, track_field="Track", track_defaults=((BUG, "A · Bugs"),)
         ),
     )
 
@@ -1407,7 +1407,7 @@ async def test_track_row_feature_has_no_default(
         track_route(project_route),
         AsyncMock(),
         interaction,
-        issue_type=IssueType.FEATURE,
+        issue_type=FEATURE,
         track_lookup=fake_track_lookup(),
     )
     assert option_defaults(view) == [False, False]
@@ -1696,14 +1696,14 @@ async def test_command_modal_carries_track_lookup(
 ) -> None:
     lookup = fake_track_lookup()
     command = intake_command(
-        IssueType.BUG, config.routes, config.unrouted, AsyncMock(), track_lookup=lookup
+        BUG, config.routes, config.unrouted, AsyncMock(), track_lookup=lookup
     )
     interaction = make_interaction()
     await command.callback(interaction)
     modal = interaction.response.send_modal.await_args.args[0]
     assert modal.track_lookup is lookup
     lookup.assert_not_awaited()
-    plain = intake_command(IssueType.BUG, config.routes, config.unrouted, AsyncMock())
+    plain = intake_command(BUG, config.routes, config.unrouted, AsyncMock())
     plain_interaction = make_interaction()
     await plain.callback(plain_interaction)
     assert plain_interaction.response.send_modal.await_args.args[0].track_lookup is None

@@ -3,6 +3,20 @@
 # - or _, starting with a letter or digit; later per-route settings key off it.
 # The bot reads this file once at startup: restart it after a change.
 
+# The issue types, for every route: each [types.<name>] table is one slash command, /<name>.
+#   name          - 1 to 32 lowercase letters, digits or -; not "help"; at most 7 types
+#   description   - what Discord and /help show beside the command, 1 to 60 characters, no Markdown
+#   starting_band - S, M, L or XL: where the complexity rating starts (docs/COMPLEXITY.md)
+# These tables are the whole set; with none, the bot has exactly the two below. To add a type,
+# add its table here, then its label and its questions to every route.
+[types.bug]
+description = "Report a bug as a GitHub issue"
+starting_band = "S"
+
+[types.feature]
+description = "Report a feature as a GitHub issue"
+starting_band = "M"
+
 [routes.c4i]
 # Discord Developer Mode, right-click #c4i-github-issues, Copy Channel ID. 0 is rejected.
 channel_id = 0
@@ -14,6 +28,7 @@ repo = "4IRL/chores4irl"
 # `gh api repos/4IRL/chores4irl --jq .id`. 0 is rejected.
 repo_id = 0
 
+# One label per issue type; each must already exist in the repo.
 [routes.c4i.labels]
 bug = "bug"
 feature = "enhancement"
@@ -73,8 +88,8 @@ effort_field = "Effort"
 # the filed item's Track to the reporter's pick (blank with no pick). Delete it for no dropdown.
 track_field = "Track"
 
-# Optional, needs track_field: the Track option to pre-select, per issue type (bug and/or
-# feature). Each value is an option name on the Project; a name that is not one of its options
+# Optional, needs track_field: the Track option to pre-select, for any of the issue types.
+# Each value is an option name on the Project; a name that is not one of its options
 # pre-selects nothing.
 [routes.c4i.project.track_default]
 bug = "A · Bugs"

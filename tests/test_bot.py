@@ -34,7 +34,7 @@ from issue_bot.config import Config, TargetConfig
 from issue_bot.github import FiledIssue, GitHubClient, GitHubError, ProjectFields
 from issue_bot.handler import IssueCandidate
 from issue_bot.intake import FILING_UNAVAILABLE_REPLY, INTAKE_ERROR_REPLY, NO_MENTIONS, IntakeModal
-from issue_bot.issue_type import IssueType
+from issue_bot.issue_type import BUG, DEFAULT_TYPES
 from issue_bot.issues import file_candidate
 from issue_bot.threads import FILING_ERROR_REPLY, filed_reply
 from tests.conftest import (
@@ -905,7 +905,7 @@ async def test_filing_hook_unexpected_error_reaches_preview_on_error(
     route: TargetConfig, make_interaction: InteractionFactory, caplog: pytest.LogCaptureFixture
 ) -> None:
     github = fake_github(RuntimeError("Secret exception words"))
-    modal = IntakeModal(IssueType.BUG, route, filing_hook(github))
+    modal = IntakeModal(BUG, route, filing_hook(github))
     interaction = make_interaction()
     # discord.py's own seed for a submitted value: a real submit needs the Gateway.
     modal.title_input._value = "Secret title words"
@@ -1911,7 +1911,7 @@ async def test_command_callback_reaches_hook_end_to_end(
     summary, candidate = hook.await_args.args
     assert summary is button_interaction.channel.send.return_value
     assert isinstance(candidate, IssueCandidate)
-    assert candidate.type is IssueType.BUG
+    assert candidate.type is BUG
     assert candidate.title == "Fix it"
     assert candidate.message_id == summary.id
 
@@ -1921,8 +1921,8 @@ async def test_bot_commands_carry_track_lookup_to_modal(
 ) -> None:
     lookup = AsyncMock(return_value=())
     bot = IssueBot(config, track_lookup=lookup)
-    for issue_type in IssueType:
-        command = bot.tree.get_command(issue_type.value, guild=discord.Object(111))
+    for issue_type in DEFAULT_TYPES:
+        command = bot.tree.get_command(issue_type.name, guild=discord.Object(111))
         interaction = make_interaction()
         await command.callback(interaction)
         modal = interaction.response.send_modal.await_args.args[0]
@@ -1934,8 +1934,8 @@ async def test_bot_without_track_lookup_opens_modal_without_one(
     config: Config, make_interaction: InteractionFactory
 ) -> None:
     bot = IssueBot(config)
-    for issue_type in IssueType:
-        command = bot.tree.get_command(issue_type.value, guild=discord.Object(111))
+    for issue_type in DEFAULT_TYPES:
+        command = bot.tree.get_command(issue_type.name, guild=discord.Object(111))
         interaction = make_interaction()
         await command.callback(interaction)
         modal = interaction.response.send_modal.await_args.args[0]

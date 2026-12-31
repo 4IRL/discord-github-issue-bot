@@ -6,7 +6,7 @@ The run happens against a **private scratch repo** and a **test channel**, never
 
 ## What it writes
 
-- **Startup:** the bot registers `/bug`, `/feature` and `/help` in the guild `DISCORD_GUILD_ID` names. It overwrites them on every start, and they stay after teardown (see section 5).
+- **Startup:** the bot registers `/bug`, `/feature` (or the types the route file declares) and `/help` in the guild `DISCORD_GUILD_ID` names. It overwrites them on every start, and they stay after teardown (see section 5).
 - **Probe:** one installation token on GitHub, which expires within an hour. Nothing else. With a Project route (a route with a `project` table) the token also carries `organization_projects: write`.
 - **Success checks:** three issues in the scratch repo (four with the optional `@someone` check), and one summary message plus one public thread with one link post in it per report filed with **File** in the test channel; an expired or edited preview, and an Edit refused after filing, write nothing. The first filing with each band also creates that `complexity:<band>` label in the scratch repo. Each report filed on a Project route also writes one item in the test Project, with Status `Todo` and Effort set to the filed band.
 - **Failure check:** one private reply to you. It posts nothing in the test channel and writes nothing to GitHub.
@@ -113,7 +113,7 @@ status = "Todo"
 effort_field = "Effort"
 ```
 
-The `questions` tables are required: without them the bot exits at startup with code 2. The `[routes.smoke.project]` table makes the scratch route a Project route, pointed at the test Project; the roadmap checks in section 2 need it. It sets no `track_field` (and the test Project has no Track field), so the smoke run does not exercise the preview's Track dropdown or the Track write.
+This file declares no [`types` tables](../README.md#issue-types), so the bot has `/bug` and `/feature`; each type you declare adds one command to the counts below. The `questions` tables are required: without them the bot exits at startup with code 2. The `[routes.smoke.project]` table makes the scratch route a Project route, pointed at the test Project; the roadmap checks in section 2 need it. It sets no `track_field` (and the test Project has no Track field), so the smoke run does not exercise the preview's Track dropdown or the Track write.
 
 The bot syncs `/bug`, `/feature` and `/help` to the `DISCORD_GUILD_ID` guild, so leaving example.env's value would register them in the live server. Set it to the test guild's ID.
 

@@ -10,7 +10,13 @@ from discord import app_commands
 
 from issue_bot.bot import IssueBot, RetryView
 from issue_bot.complexity import Complexity
-from issue_bot.config import Config, UnroutedCommands
+from issue_bot.config import (
+    MAX_TYPES,
+    RESERVED_TYPE_NAMES,
+    TYPE_DESCRIPTION_LIMIT,
+    Config,
+    UnroutedCommands,
+)
 from issue_bot.help import (
     HELP_CHANNEL_LIMIT,
     HELP_COMMAND,
@@ -22,7 +28,7 @@ from issue_bot.help import (
     help_command,
 )
 from issue_bot.intake import NO_MENTIONS, PREVIEW_REPLY, TRACK_FIELD, Draft, PreviewView
-from issue_bot.issue_type import IssueType
+from issue_bot.issue_type import BUG, DEFAULT_TYPES, IssueType
 from tests.conftest import PROJECT, InteractionFactory, record_texts
 
 MESSAGE_LIMIT = 2000  # Discord's maximum message content.
@@ -83,7 +89,7 @@ async def test_help_lists_exactly_the_report_commands(
         for command in registered
         if command.name != HELP_COMMAND
     ]
-    assert [name for name, _ in listed] == [str(issue_type) for issue_type in IssueType]
+    assert [name for name, _ in listed] == [str(issue_type) for issue_type in DEFAULT_TYPES]
 
 
 async def test_help_names_exactly_the_preview_and_retry_controls(
@@ -92,8 +98,8 @@ async def test_help_names_exactly_the_preview_and_retry_controls(
     config = with_track(config)
     draft = Draft("Fix it", (), Complexity.S, Complexity.S, False)
     route = next(iter(config.routes.values()))
-    view = PreviewView(IssueType.BUG, route, AsyncMock(), draft, make_interaction(), ("A",))
-    retry = RetryView(AsyncMock(), IssueType.BUG)
+    view = PreviewView(BUG, route, AsyncMock(), draft, make_interaction(), ("A",))
+    retry = RetryView(AsyncMock(), BUG)
     buttons = {
         item.label
         for item in (*view.children, *retry.children)
@@ -219,6 +225,36 @@ async def test_help_fits_discord_limits(
     )
     assert len(text) <= MESSAGE_LIMIT
     assert text.count("<#") == HELP_CHANNEL_LIMIT
+
+
+async def test_help_fits_the_largest_type_set(
+    config: Config, make_interaction: InteractionFactory
+) -> None:
+    """The most types, with the longest names and descriptions, beside the longest opening line."""
+    types = tuple(
+        IssueType(f"{n}" * 32, "x" * TYPE_DESCRIPTION_LIMIT, Complexity.S)
+        for n in range(MAX_TYPES)
+    )
+    source = next(iter(config.routes.values()))
+    route = replace(
+        source,
+        labels=dict.fromkeys(types, "bug"),
+        questions=dict.fromkeys(types, source.questions[BUG]),
+        project=TRACK_PROJECT,
+    )
+    ids = [2**64 - 1 - index for index in range(HELP_CHANNEL_LIMIT)]
+    routes = {key: replace(route, channel_id=key) for key in (555, *ids)}
+    config = replace(config, types=types, routes=routes)
+    for channel_id in (555, 557):
+        text = await shown(
+            config, make_interaction, channel_id=channel_id, visible=dict.fromkeys(ids, True)
+        )
+        assert text.count("- `/") == MAX_TYPES
+        assert len(text) <= MESSAGE_LIMIT
+
+
+def test_help_is_a_reserved_type_name() -> None:
+    assert HELP_COMMAND in RESERVED_TYPE_NAMES
 
 
 def test_help_payload_is_the_same_for_every_instance(
