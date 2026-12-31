@@ -193,10 +193,11 @@ required)`, one entry per type, read-only) and `project` (frozen `ProjectConfig(
 status_field, status, effort_field, track_field=None, track_defaults=())` or `None`, where
 `track_defaults` is a tuple of `(IssueType, str)` pairs in type order; no code default,
 checked in `__post_init__`).
-Every `ConfigError` names the key (env key or `routes.<name>.<key>`), never the value; an
+Every `ConfigError` names the key (env key, `types.<name>.<key>` or `routes.<name>.<key>`), never
+its value (a bad type name or an unknown key is quoted); an
 unreadable file or a TOML syntax error is `ROUTES_PATH must name a readable TOML route file`
 (no parser text). The 4irl/chores4irl values appear outside tests only in `example.env`
-(`GITHUB_ORG=4IRL`) and `example.routes.toml` (one `[routes.c4i]` route, placeholder ids 0, with
+(`GITHUB_ORG=4IRL`) and `example.routes.toml` (the two default types declared, one `[routes.c4i]` route, placeholder ids 0, with
 a `[routes.c4i.project]` table for Project #2 with `track_field = "Track"` and a `bug = "A · Bugs"`
 default); both are pinned by drift tests in
 `tests/test_config.py` (`test_example_routes_shape` also runs `_route_project` and checks the Track
@@ -633,7 +634,7 @@ opening line describes.*
 - `/help` lists only the report commands `IssueBot` passes to `help_command`, by their own name and
   description, so F18 decides whether its text mentions `/register`. The reply must stay under
   Discord's 2000 characters: `test_help_fits_the_largest_type_set` checks it with the most types,
-  the longest names and 10 channels, and little room is left.
+  the longest names and 10 channels, which leaves about 30 characters.
 - Its payload is the same for every route file (F8's contract), and it follows
   `UNROUTED_COMMANDS`: silent with `ignore`, since another container may own the channel.
 - Outside the routes it names only intake channels the asker can see and never hints at others.
@@ -965,7 +966,7 @@ installed; the App installation's repo selection is the real boundary.
 
 ## F19 — Any-channel intake with a repo dropdown · Phase 5 · Effort L · (added 2026-11-17)
 
-**Goal.** `/bug` and `/feature` work in any channel of the guild; the modal has a dropdown of the
+**Goal.** Every report command (`/bug`, `/feature` or the declared types) works in any channel of the guild; the modal has a dropdown of the
 registered repos and files into the one picked. One bot instance serves the whole guild.
 Feature-list line F19.
 
