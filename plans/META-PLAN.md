@@ -47,9 +47,10 @@ is the backup). Add those rows (prose instructions, followed as written); `PR li
 
 Phases 1 through 3 are complete on `main`; in Phase 4, each report is filed at most once (F12),
 failures are retried, with a Retry button on a filing error (F13), `/help` explains how to
-report (F14), and the preview names likely duplicates (F15). F11's live deploy waits on homelab's
-`c4i` Docker stage (homelab Phase 3); F16 is runnable now. Phase 5 (self-service registration: F18, then F19) is
-queued after Phase 4.
+report (F14), the preview names likely duplicates (F15), and issue types
+come from the route file (F16). F11's live deploy waits on homelab's `c4i` Docker stage (homelab
+Phase 3), but its repo-side work can start now. Phase 5 (self-service registration: F18, then F19)
+is queued after Phase 4.
 
 <!-- Two or three sentences at most: what is runnable today, what is gated and on what.
 Shipped work is git's record (`gh pr list --state merged`), not this file's. -->
@@ -78,7 +79,6 @@ on each route's intake channel, plus F5's GitHub App (README § Discord setup an
 **Next F-ID:** `F20`
 
 - [ ] **F11** (added 2026-10-28): Phase 4: deploy on `c4i` (the Pi 4) as a container with automatic restart, a memory limit, a health check and readable logs, deployed by one documented command over `ssh c4i`; folds in the deferred `--clear-commands` follow-up.
-- [ ] **F16** (added 2026-10-28): Phase 4 quality of life: more issue types, declared in the route file rather than in code.
 - [ ] **F18** (added 2026-11-17): Add a `/register` command to the Discord bot that pulls up a modal and prompts the user for a github repo link. We will need to reconfigure the way an app ID is stored and recalled (currently in `.env`). If the repo is already linked, relay that to the user. If not, register it and check if the GitHub App is installed for that repo. If not, prompt the user to navigate GitHub to install it.
 - [ ] **F19** (added 2026-11-17): Create a configurability to the bot, allowing the user to have a bot instance listen to all Discord channels and map to any number of GitHub repos. Rather than carry hardcoded values in the `.env`, the bot could be invoked in any channel within the Discord guild/server. The issue/feature modal will have a drop-down that corresponds with the registered repos.
 
@@ -89,9 +89,8 @@ on each route's intake channel, plus F5's GitHub App (README § Discord setup an
 | Order | Feature | Effort | Depends on | Phase |
 |---|---|---|---|---|
 | ★ 1 | **F11** — Deploy on `c4i` **[FOCUS]** | M | homelab#P3 (c4i Docker stage) | 4 |
-| 2 | **F16** — Issue types from the route file | L | soft: F6, F17; couples: F4, F8, F14 | 4 |
-| 3 | **F18** — Repo registry and `/register` | XL | couples: F11, F16 | 5 |
-| 4 | **F19** — Any-channel intake with a repo dropdown | L | F18; couples: F14, F15, F16 | 5 |
+| 2 | **F18** — Repo registry and `/register` | XL | couples: F11, F16 | 5 |
+| 3 | **F19** — Any-channel intake with a repo dropdown | L | F18; couples: F14, F15, F16 | 5 |
 
 <!-- *Depends on* holds dependency edges in the grammar of
 /home/rmila/Code/_STRONGHOLD/plans/roadmap.md §3.1 *Dependency edges and `NEXT.md`*, which is
@@ -115,10 +114,10 @@ gate), unsplit like `cond:`; any other text not in the grammar is reported, neve
 superseded row (Feature cell struck through with `~~`, *Depends on* starting `**superseded`)
 holds its supersession note, not edges; readers skip it. -->
 
-**Effort tally (remaining).** 13 pts (S=1 / M=2 / L=3 / XL=5): Phase 4 5 (F11, F16),
+**Effort tally (remaining).** 10 pts (S=1 / M=2 / L=3 / XL=5): Phase 4 2 (F11),
 Phase 5 8 (F18, F19).
 
-**Shipped (Phase 4):** 3 pts since 2026-12-27, last F15.
+**Shipped (Phase 4):** 6 pts since 2026-12-27, last F16.
 
 ---
 
@@ -130,13 +129,12 @@ Phase 5 8 (F18, F19).
 | Feature | Status | Branch | PR |
 |---|---|---|---|
 | **F11 — Deploy on `c4i`** ★FOCUS | pending | `feature/deploy-c4i` | — |
-| **F16 — Issue types from the route file** | pending | `feature/route-issue-types` | — |
 | **F18 — Repo registry and `/register`** | pending | `feature/repo-registry` | — |
 | **F19 — Any-channel intake with a repo dropdown** | pending | `feature/any-channel-intake` | — |
 
 ---
 
-## Baseline: the codebase as it exists today (`main` at PR #34, `6802241`)
+## Baseline: the codebase as it exists today (`main` at PR #37, `b5ec09d`)
 
 > The Assumed starting state for every remaining feature unless its section says
 > otherwise. Describe what *is*, never what changed.
@@ -150,50 +148,56 @@ PyJWT + cryptography for GitHub App auth, packaged as a Docker image. Clarifying
 per-route, per-type data in the route file; triage is documented rules in code
 (`issue_bot/complexity.py`, members' copy `docs/COMPLEXITY.md`).
 
-**Domain model.** `issue_bot/issue_type.py`: `IssueType` (`bug`, `feature`), a leaf module;
-each type is one slash command and one target label. `issue_bot/complexity.py` (pure, imports
-only `issue_type`): `Complexity` StrEnum `S`, `M`, `L`, `XL` in that order;
-`rate(issue_type, answers)` starts at `STARTING_BAND` (bug S, feature M) and raises one step at
+**Domain model.** `issue_bot/issue_type.py`: frozen `IssueType(name, description, starting_band)`
+(`str()` is the name), one slash command and one target label per route; `DEFAULT_TYPES` is
+`(BUG, FEATURE)`, bands S and M, used when the route file declares none.
+`issue_bot/complexity.py` (pure, a leaf module): `Complexity` StrEnum `S`, `M`, `L`, `XL` in that
+order; `rate(starting_band, answers)` starts at the type's band and raises one step at
 `RAISE_ONE_AT` (800) and two at `RAISE_TWO_AT` (2000) total stripped answer characters, capped at
 XL; `complexity_label(band)` is `complexity:<band>`. `issue_bot/handler.py`: frozen
 `IssueCandidate` (type, title, `answers`, `complexity`, author id/name, message id/url, target, track),
 built only by `candidate_from_submission(issue_type, title, answers, complexity, reporter,
 message, target, track=None)` with the bot's summary message as `message`; `IssueCandidate.track` (the Track
 option to set, not member text) stays in repr. `answers` is a tuple of
-`(question label, answer)` pairs in question order, blanks included. Member text and names are `repr=False`. Adding or changing a
-type's questions is route-file data; a new issue type still needs an `IssueType` member (it is a
-slash command and a required label).
+`(question label, answer)` pairs in question order, blanks included. Member text and names are `repr=False`. Issue types and
+their labels and questions are route-file data.
 
 **Interfaces.** `issue_bot/config.py`: `Config.from_env(env)` reads, in order, `DISCORD_TOKEN`,
 `DISCORD_GUILD_ID`, `UNROUTED_COMMANDS` (`UnroutedCommands` `refuse`/`ignore`), `GITHUB_ORG`
 (an owner name), `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY_PATH`
 (an `RSAPrivateKey` loaded from that PEM file) and `ROUTES_PATH`; the token and key are
 `repr=False`. `Config.routes` is a read-only `Mapping[int, TargetConfig]` keyed by channel id in
-file order (frozen again in `__post_init__`), built by `load_routes(path, org)`: a TOML file of
-`[routes.<name>]` tables (name `[a-z0-9][a-z0-9_-]*`), each with the `ROUTE_KEYS`
+file order (frozen again in `__post_init__`), built with `Config.types` (a tuple of `IssueType` in
+file order) by `load_routes(path, org)`, which returns both. The TOML file has optional
+`[types.<name>]` tables of exactly `description` (one plain-text line, 1 to
+`TYPE_DESCRIPTION_LIMIT` 60 characters) and `starting_band`: the whole set for every route, at most
+`MAX_TYPES` (7), names matching `TYPE_NAME_PATTERN` and not in `RESERVED_TYPE_NAMES` (`help`). It
+also has `[routes.<name>]` tables (name `[a-z0-9][a-z0-9_-]*`), each with the `ROUTE_KEYS`
 `channel_id`, `channel_name`, `category`, `repo` (`owner/name`, owner equal to `GITHUB_ORG`
-case-insensitively), `repo_id`, a `labels` table mapping `bug` and `feature`, `questions`:
+case-insensitively), `repo_id`, a `labels` table with one label per type, `questions`:
 one `[[routes.<name>.questions.<type>]]` array per type, each with 1–4 (`MAX_QUESTIONS`) tables of
 exactly `label` (1–45 characters, unique within the type), `style` (`short`/`paragraph`) and
 `required` (a TOML boolean), and the one optional key `project`: a `[routes.<name>.project]` table
 of exactly the `PROJECT_KEYS` `number` (positive int, the Project's number in the repo owner's
 org), `status_field`, `status` (the Status option new items get) and `effort_field` (names, not
 ids; read by `_route_project`, which returns `None` when the table is absent), plus the optional
-`track_field` (the Track single-select's name) and `[routes.<name>.project.track_default]` (`bug`
-and/or `feature` → an option name; only with `track_field`, else `… needs track_field`; parsed by
+`track_field` (the Track single-select's name) and `[routes.<name>.project.track_default]` (type
+name → an option name; only with `track_field`, else `… needs track_field`; parsed by
 `_route_track_defaults`, names stripped). It rejects an
 empty file, unknown keys, non-positive or non-int ids, blank strings and a `channel_id` two routes
 share. `TargetConfig` is `name`, `channel_id`, `channel_name`, `category`, `github_repo`,
-`github_repo_id`, `labels` (one per `IssueType`, checked in `__post_init__` and read-only),
+`github_repo_id`, `labels` (one per type and read-only; `Config.__post_init__`
+checks every route has exactly `Config.types`),
 `questions` (`Mapping[IssueType, tuple[Question, ...]]`, frozen `Question(label, style: QuestionStyle,
 required)`, one entry per type, read-only) and `project` (frozen `ProjectConfig(number,
 status_field, status, effort_field, track_field=None, track_defaults=())` or `None`, where
-`track_defaults` is a tuple of `(IssueType, str)` pairs in `IssueType` order; no code default,
+`track_defaults` is a tuple of `(IssueType, str)` pairs in type order; no code default,
 checked in `__post_init__`).
-Every `ConfigError` names the key (env key or `routes.<name>.<key>`), never the value; an
+Every `ConfigError` names the key (env key, `types.<name>.<key>` or `routes.<name>.<key>`), never
+its value (a bad type name or an unknown key is quoted); an
 unreadable file or a TOML syntax error is `ROUTES_PATH must name a readable TOML route file`
 (no parser text). The 4irl/chores4irl values appear outside tests only in `example.env`
-(`GITHUB_ORG=4IRL`) and `example.routes.toml` (one `[routes.c4i]` route, placeholder ids 0, with
+(`GITHUB_ORG=4IRL`) and `example.routes.toml` (the two default types declared, one `[routes.c4i]` route, placeholder ids 0, with
 a `[routes.c4i.project]` table for Project #2 with `track_field = "Track"` and a `bug = "A · Bugs"`
 default); both are pinned by drift tests in
 `tests/test_config.py` (`test_example_routes_shape` also runs `_route_project` and checks the Track
@@ -203,7 +207,8 @@ synced to.
 
 **Key modules / UI.** Slash-command intake lives in `issue_bot/intake.py`.
 `intake_command(issue_type, routes, unrouted, on_candidate, filing_check=None, track_lookup=None,
-report_search=None)` builds one guild command per `IssueType` (`/bug`, `/feature`) and looks the route up with
+report_search=None)` builds one guild command per type, with the type's name and
+description, and looks the route up with
 `routes.get(interaction.channel_id)` at call time (a thread's own id is unrouted). With no route it
 sends the private `INTAKE_REFUSAL` (logged `refused …`), or with `UnroutedCommands.IGNORE` returns
 without responding (logged `ignored <type> outside this instance's routes interaction_id=…
@@ -281,10 +286,12 @@ and a private `INTAKE_ERROR_REPLY`. Every reply failure is caught and logged.
 
 `issue_bot/bot.py`: `IssueBot(discord.Client)` with the guilds intent only (no message
 intents, no `on_message`). `IssueBot(config, on_candidate=open_issue_thread,
-filing_check=None, project_check=None, track_lookup=None, report_search=None)` registers the two report commands and
+filing_check=None, project_check=None, track_lookup=None, report_search=None)` registers one report command per
+`config.types` entry and
 `/help` (each with `config.routes` and `config.unrouted`) on `IntakeTree` (a `CommandTree` whose
 `on_error` logs type, command, interaction id, status and code) with `guild=` always set. `setup_hook`
-runs once per process. It syncs the commands to the configured guild (`synced N commands to
+runs once per process. It logs `report commands: /…, /…` (containers sharing a token must log the
+same line) and syncs the commands to the configured guild (`synced N commands to
 guild …`; a failure is logged and the bot keeps running), then runs the startup GitHub check for
 each route in file order, one after another (`github access ok for repo_id=…` or
 `github access check failed …`; a failure moves on to the next route). After a route's access
@@ -418,12 +425,12 @@ doubling, returns the sent message (or `None`), and logs a final failure as `cou
 `track_lookup=github.track_options` and `report_search=github.open_issues`, and
 runs at INFO with `log_handler=None` (discord loggers never at DEBUG).
 
-**Tests & CI.** `.venv/bin/pytest` from the repo root (`pyproject.toml`): 657 tests across
-`tests/test_{handler,config,bot,intake,threads,github,issues,complexity,smoke,help,hints}.py`
+**Tests & CI.** `.venv/bin/pytest` from the repo root (`pyproject.toml`): 701 tests across
+`tests/test_{handler,config,bot,intake,threads,github,issues,complexity,smoke,help,hints,issue_types}.py`
 (`test_complexity.py` also pins `docs/COMPLEXITY.md`'s thresholds and starting bands, and
 `test_help.py` checks the controls `/help` names against the real `PreviewView` and `RetryView`),
 with Discord interactions and the GitHub transport fully mocked (`make_interaction`, `make_candidate`,
-`make_message` fixtures, plus `routes_file`, `route`, `two_route_config` and `write_routes` with
+`make_message` fixtures, plus `routes_file`, `route`, `two_route_config`, `three_type_config` and `write_routes` with
 `ONE_ROUTE_TOML`/`TWO_ROUTE_TOML`, both with question sets and no project, and the `PROJECT`
 constant with `project_route`/`project_config` fixtures, in `tests/conftest.py`; `fake_github`
 has `find_issue` (returning `None`), `create_issue`, `ensure_label`, `add_to_project` and `set_track`). Button tests
@@ -470,7 +477,7 @@ Not deployed anywhere yet; the target host is `c4i`, the Pi 4 (ROADMAP Phase 4).
    (F5, PR #9). The filed issue's URL may be logged, and a failed roadmap step's WARNING may
    name the reporter's Track pick as `track='<option>'` (a Project option name, not member text;
    F17, PR #26; CLAUDE.md rule).
-3. Every config key, in the environment and the route file, is required and validated at startup, except the optional `[routes.<name>.project]` table, whose `number`, `status_field`, `status` and `effort_field` are then required (F6) and whose `track_field` and `track_default` stay optional (F17, PR #26); a bad config exits with code 2 before connecting (F1; route file F8, PR #17).
+3. Every config key, in the environment and the route file, is required and validated at startup, except the optional `[types.<name>]` tables, whose `description` and `starting_band` are then required (F16, PR #37), and the optional `[routes.<name>.project]` table, whose `number`, `status_field`, `status` and `effort_field` are then required (F6) and whose `track_field` and `track_default` stay optional (F17, PR #26); a bad config exits with code 2 before connecting (F1; route file F8, PR #17).
 
 ### Assumptions to revisit at planning time
 
@@ -529,21 +536,9 @@ Parallel features: `/worktree <F-ID>...`.
   on a Project route) and cached per `(repo id, has project)`. Every route's repo joins that one
   installation (which is why each must be in `GITHUB_ORG`).
 
-## F4 — Complexity triage (S/M/L/XL) · merged (#21)
-
-*Kept because F16 must move its per-type `STARTING_BAND` into the route file.*
-- `issue_bot.complexity.Complexity` (`S`, `M`, `L`, `XL`) is the one home of the band names.
-  F6 sets the Project's `Effort` single-select to the option named `str(band)`, never a second list.
-- The band to file is `IssueCandidate.complexity` (the reporter's override if they pressed one,
-  else the rules' rating); F6 reads it inside `filing_hook`, never re-rates.
-- The label is `complexity_label(band)` (`complexity:<band>`), created on demand by
-  `GitHubClient.ensure_label`; a failed label create is non-fatal.
-- The thread's link message shows the band and F6's roadmap line
-  (`filed_reply(issue, title, complexity, roadmap)`), posted via `_post_outcome`.
-
 ## F8 — Multi-target routes and multi-instance deployment · merged (#17)
 
-*Kept because F16 adds route keys, F11 must keep commands route-agnostic, and F19
+*Kept because F18 re-keys the route file by repo, F11 must keep commands route-agnostic, and F19
 retires its channel-keyed lookup and shared-token multi-instance mode.*
 - A route is a `TargetConfig` whose first field is `name`, its `[routes.<name>]` table name.
   Per-route settings are keys under `[routes.<name>]`, added by extending `ROUTE_KEYS` and
@@ -563,8 +558,7 @@ retires its channel-keyed lookup and shared-token multi-instance mode.*
 
 ## F6 — Add the issue to the roadmap Project · merged (#24)
 
-*Kept because F16 adds route keys beside its `project` table, and F18's token minting must keep
-its `organization_projects` scope rule.*
+*Kept because F18's token minting must keep its `organization_projects` scope rule.*
 - A route's Project is its optional `[routes.<name>.project]` table → `TargetConfig.project`
   (`ProjectConfig(number, status_field, status, effort_field, track_field=None,
   track_defaults=())`): names, never ids; the owner is
@@ -585,7 +579,7 @@ its `organization_projects` scope rule.*
 
 ## F17 — Track dropdown in the private preview · merged (#26)
 
-*Kept because F16 reshapes the `IssueType` its per-type defaults key on, and F19 must look
+*Kept because F19 must look
 Track options up for the repo picked in the modal.*
 - The Track row is a `discord.ui.Select` on `PreviewView` row 2, present only when the route's
   project names a `track_field` and the lookup returned options; its pick is `Draft.track`,
@@ -596,8 +590,8 @@ Track options up for the repo picked in the modal.*
 - The write is `GitHubClient.set_track` after `add_to_project`, inside `place_on_roadmap`'s
   never-raise policy (stage `project-track`); a re-filing re-runs it on the reused issue, which
   `addProjectV2ItemById` returns as the existing item, so Track is never set on two items.
-- Per-type defaults are `ProjectConfig.track_defaults`, `(IssueType, str)` pairs; F16 must keep
-  them keyed by whatever replaces `IssueType`.
+- Per-type defaults are `ProjectConfig.track_defaults`, `(IssueType, str)` pairs in
+  type order.
 
 ## F12 — Never file a report twice · merged (#28)
 
@@ -635,13 +629,12 @@ Track options up for the repo picked in the modal.*
 
 ## F14 — Help command · merged (#33)
 
-*Kept because F16 changes the command list `/help` prints, and F19 retires the channel routing its
+*Kept because F18 adds a command `/help` doesn't list, and F19 retires the channel routing its
 opening line describes.*
-- `/help` lists whatever report commands `IssueBot` passes to `help_command`, by their own name and
-  description; it has no list of its own. F16 must refuse a type named `help`, keep the reply under
-  Discord's 2000 characters with its largest allowed type set (extend
-  `test_help_fits_discord_limits`; about 600 are free with 10 channels named) and, if types become
-  per-route, pass the route's own list.
+- `/help` lists only the report commands `IssueBot` passes to `help_command`, by their own name and
+  description, so F18 decides whether its text mentions `/register`. The reply must stay under
+  Discord's 2000 characters: `test_help_fits_the_largest_type_set` checks it with the most types,
+  the longest names and 10 channels, which leaves about 30 characters.
 - Its payload is the same for every route file (F8's contract), and it follows
   `UNROUTED_COMMANDS`: silent with `ignore`, since another container may own the channel.
 - Outside the routes it names only intake channels the asker can see and never hints at others.
@@ -665,6 +658,20 @@ opening line describes.*
   there must fit Discord's 3 s with the other submit-time lookups, or defer first.
 - Hints find reports by the author line `render_body` writes, so changing that line's format loses
   every earlier report.
+
+## F16 — Issue types from the route file · merged (#37)
+
+*Kept because F18 re-keys the route file by repo and adds a command, and F19 retires shared-token mode.*
+- The types are one set for the whole instance (`Config.types`), and every route has a label and
+  questions for each of them, checked in `Config.__post_init__`. So F18's default labels and
+  questions, for a registered repo with no entry, must cover every declared type, not only `bug`
+  and `feature`.
+- A route file with no `[types.<name>]` table keeps `bug` and `feature`; with any, the tables are
+  the whole set.
+- Any other command the bot registers must be in `RESERVED_TYPE_NAMES`, or a declared type could
+  take its name: F18 adds `register`.
+- Containers sharing a token must declare the same types. Nothing compares them; each logs its
+  `report commands: …` line. That rule goes when F19 retires shared-token mode.
 
 ## Deferred follow-ups (confirmed, unscheduled, no F-ID yet)
 
@@ -744,7 +751,6 @@ opening line describes.*
   - an end-to-end override → Edit → File test;
   - parametrize the `ensure_label` raise test over 403/404/500;
   - explain or drop `docs/COMPLEXITY.md`'s Points column;
-  - a test that `STARTING_BAND` covers every `IssueType`;
   - optional tidies: an explicit step count in `rate()`, loop-built band buttons, a `Draft`
     `__post_init__` check that `overridden or complexity == suggested`.
 
@@ -840,6 +846,13 @@ opening line describes.*
   open issues are read; the match rule knows English only, misses duplicates told in other words and
   flags some look-alikes; a report whose Discord post was deleted still shows, with a dead link,
   until its issue is closed.
+- **F16 live check.** A declared type has had no live run recorded: on the test server, add a third
+  type and restart, check its command, form, label and size, then remove it, restart and check that
+  the command is gone (PR #37; not in `docs/SMOKE-TEST.md`).
+- **F16 accepted limits.** Recorded in the plan and README *Issue types*: one starting band per
+  type, not per route; at most 7 types, so `/help` fits one message; forms and summaries say
+  "New <name>", with no separate display name; a rollback to an older build needs the
+  `[types.<name>]` tables, and every other type's labels, questions and Track defaults, removed.
 - **Drop the pre-rename `allowWrite` path.** `.claude/settings.json` still lists
   `/home/rmila/Code/c4i-issue-bot`; removing it is an optional owner edit in its own small
   PR (agents can't write that file).
@@ -891,45 +904,6 @@ with `buildx`. (c) The live deploy is a live side effect: it needs the owner's g
 
 ---
 
-## F16 — Issue types from the route file · Phase 4 · Effort L · (added 2026-10-28)
-
-**Goal.** Issue types (command name, label, questions, starting band) are declared in the route
-file, so adding a type is a config change, not code. Feature-list line F16.
-
-**Rank rationale.** Largest Phase 4 item; last because it reshapes `IssueType`, which every
-other feature touches.
-
-**Dependencies.** soft: F6, F17; couples: F4, F8, F14. F6 and F17 add route keys first, so the
-schema changes once more, not three times concurrently. F4's `STARTING_BAND` is per type, and
-F8's commands must stay route-agnostic. F14's `/help` prints the types F16 declares (F14's kept
-contract).
-
-**Sizing.** unscored (intake estimate L); split check pending.
-
-**Assumed starting state** = **Baseline**. Verify:
-- Every use of `IssueType` (commands, labels, questions, `STARTING_BAND`, F17's per-type Track
-  default).
-
-**Expected end state** (repo-checkable):
-- The type set is read from the route file and validated at startup (Standing invariant 3); the
-  hard-coded `IssueType` members become data. Existing route files with `bug` and `feature`
-  keep working or get a documented upgrade (README *Upgrading* section).
-- Synced commands stay identical across every container on one token (F8's kept contract), so
-  the type set is instance-wide, or every route must declare the same set.
-- All suites green; Standing invariants untouched.
-
-**Test-suite deltas.** Config tests for type declarations; intake tests over a third,
-config-declared type.
-
-**Open risks / decisions.** (a) Instance-wide vs per-route types, given one guild command set
-per token. (b) Whether `docs/COMPLEXITY.md`'s starting bands become per-route data too (its
-drift test pins them today).
-
-**Session.** `/run-feature F16` on branch `feature/route-issue-types`; plan at
-`plans/feature/route-issue-types/route-issue-types.md`.
-
----
-
 ## F18 — Repo registry and `/register` · Phase 5 · Effort XL · (added 2026-11-17)
 
 **Goal.** Any guild member runs `/register`, enters a GitHub repo link in a modal, and the bot
@@ -942,7 +916,8 @@ and register again. Feature-list line F18.
 hardening by the owner's choice (2026-11-17). F19's any-channel intake needs its registry.
 
 **Dependencies.** couples: F11, F16. F11's deploy must mount a writable state volume for the
-registry. F16 reshapes the route file, which F18 makes optional per-repo settings.
+registry. F16's `[types.<name>]` tables (PR #37) sit in the route file, which F18 makes optional
+per-repo settings (F16's kept contract).
 
 **Sizing.** unscored (intake estimate XL); split check pending.
 
@@ -966,7 +941,7 @@ registry. F16 reshapes the route file, which F18 makes optional per-repo setting
 - `GitHubClient` mints installation tokens per installation id taken from the registry entry,
   still scoped to the one repo id (plus `organization_projects` on a Project repo).
 - The route file becomes optional per-repo settings (questions, labels, Project) keyed by repo;
-  a registered repo with no entry uses documented default questions and labels. README gets an
+  a registered repo with no entry uses documented default questions and labels for every declared type. README gets an
   *Upgrading* section for existing `.env` and route files.
 - Logs carry the repo id and installation id, never the member's link text beyond the
   normalized `owner/name` (Standing invariant 2 decision at planning).
@@ -991,7 +966,7 @@ installed; the App installation's repo selection is the real boundary.
 
 ## F19 — Any-channel intake with a repo dropdown · Phase 5 · Effort L · (added 2026-11-17)
 
-**Goal.** `/bug` and `/feature` work in any channel of the guild; the modal has a dropdown of the
+**Goal.** Every report command (`/bug`, `/feature` or the declared types) works in any channel of the guild; the modal has a dropdown of the
 registered repos and files into the one picked. One bot instance serves the whole guild.
 Feature-list line F19.
 
@@ -999,7 +974,8 @@ Feature-list line F19.
 
 **Dependencies.** F18; couples: F14, F15, F16. F15's hints assume the route's channel (F15's kept
 contract). F14's `/help` (PR #33) says which channels take reports and stays silent in shared-token
-mode, and F16's type set plans around that mode; F19 drops both constraints.
+mode, and F16's types (PR #37) must match across the containers of that mode; F19 drops both
+constraints.
 
 **Sizing.** unscored (intake estimate L); split check pending.
 
@@ -1045,22 +1021,20 @@ Phase 2:    done       (F3 questions + preview #19)
 Phase 3:    done       (F4 rating #21; F6 roadmap #24; F17 Track #26)
 Phase 4:    filing track:   done   (F12 dedup #28; F13 retry #31)
             deploy track:   homelab#P3 (c4i Docker stage) ──► ★ F11
-            QoL track:      (F14 help #33; F15 hints #34)   F16   (⇄ F14; soft after F6, F17)
+            QoL track:      done   (F14 help #33; F15 hints #34; F16 types #37)
 Phase 5:    registry track: F18 ──► F19   (F18 ⇄ F11, F16; F19 ⇄ F14, F15, F16)
 ```
 
-- **Hard chains:** F18 → F19; homelab#P3 → F11 (external). F1–F10, F12–F15 and F17 have
-  shipped; refs to them stay valid, so F16 has no unmet hard prerequisite.
-- **Soft preferences:** F6 and F17 (both shipped) before F16, so the type schema covers the
-  route keys once.
-- **Couplings to honor:** F16 puts per-route settings under `[routes.<name>]` beside F6's
-  `project` table (F8's and F6's kept contracts). F14 ↔ F16: `/help` lists the types F16 makes
-  configurable (F14's kept contract). F11 and F16 keep the synced command set route-agnostic.
-  F18 ↔ F11: the deploy mounts a writable registry volume.
-  F18 ↔ F16: both reshape the route file; whichever lands second rebases its schema. F19 ↔ F14:
-  F19 rewrites `/help`'s channel lines. F19 ↔ F15: F19 re-scopes duplicate hints to the channel the
-  command was run in (F15's kept contract). F19 ↔ F16: F19 retires shared-token mode, which F16's open
-  decision (a) plans around; whichever runs second drops that constraint.
+- **Hard chains:** F18 → F19; homelab#P3 → F11 (external). F1–F10 and F12–F17 have
+  shipped; refs to them stay valid. F18 has no unmet hard prerequisite; it waits for Phase 4 by the
+  owner's choice.
+- **Soft preferences:** none.
+- **Couplings to honor:** F11 keeps the synced command set route-agnostic (F8's kept contract).
+  F18 ↔ F11: the deploy mounts a writable registry volume. F18 ↔ F16: F18 re-keys the route file
+  that holds F16's types, and reserves the name `register` (F16's kept contract). F19 ↔ F14: F19
+  rewrites `/help`'s channel lines. F19 ↔ F15: F19 re-scopes duplicate hints to the channel the
+  command was run in (F15's kept contract). F19 ↔ F16: F19 retires shared-token mode, and with it
+  the rule that containers declare the same types.
 
 ---
 
