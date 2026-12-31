@@ -80,7 +80,7 @@ exist, what the schema is) is META-PLAN's Baseline; do not restate it here. The
 "as of" date moves at every fold-back, so one older than the last merged feature shows a
 skipped fold-back. -->
 
-*As of 2026-12-27.*
+*As of 2026-12-29.*
 
 | # | Capability | State | Delivered by |
 |---|---|---|---|
