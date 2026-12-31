@@ -80,11 +80,11 @@ exist, what the schema is) is META-PLAN's Baseline; do not restate it here. The
 "as of" date moves at every fold-back, so one older than the last merged feature shows a
 skipped fold-back. -->
 
-*As of 2026-12-29.*
+*As of 2026-12-31.*
 
 | # | Capability | State | Delivered by |
 |---|---|---|---|
-| 1 | Slash-command capture | done — `/bug` and `/feature` modals in each routed channel | Phases 1, 1.5 |
+| 1 | Slash-command capture | done — `/bug` and `/feature` modals in each routed channel; the owner can declare other types, but none has been tried live yet | Phases 1, 1.5, 4 |
 | 2 | Per-type questions | done — per-route, per-type question sets fill the modal; private preview with File and Edit | Phase 2 |
 | 3 | Complexity rating | done — rule-based S/M/L/XL rating with a `complexity:<band>` label, overridable in the private preview | Phase 3 |
 | 4 | Issue filed and on the roadmap | done — filed with its type and complexity labels and a body of one section per answer; on a route with a Project, added with Status and Effort; the reporter's Track is set too, but that hasn't been tried live yet | Phases 1 (filed), 2 (structured body), 3 (roadmap) |
